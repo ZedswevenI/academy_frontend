@@ -1,4 +1,5 @@
 import { Component, OnInit } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonapiService } from '../../../../service/commonapi/commonapi.service';
 import { AlertService } from '../../../../service/alert/alert.service';
@@ -6,12 +7,10 @@ import { BredcrumpService } from '../../../../service/bredcrump/bredcrump.servic
 import { AuthService } from '../../../../service/auth/auth.service';
 import { BackNavigationService } from '../../../../service/navigation/back-navigation.service';
 import { PermissionService } from '../../../../shared/permission.service';
+import { environment } from '../../../../../environments/environments';
 import {
-  buildCPTPrintHtml,
   buildSchoolPrintHtml,
-  openPrintWindow,
   PrintStudent,
-  SectionStats,
   exportToPdf,
 } from '../print.helper';
 
@@ -63,6 +62,7 @@ export class StudentperformanceComponent implements OnInit {
   constructor(
     private route: ActivatedRoute,
     private router: Router,
+    private http: HttpClient,
     private commonApi: CommonapiService,
     private alert: AlertService,
     private breadcrump: BredcrumpService,
@@ -428,49 +428,55 @@ export class StudentperformanceComponent implements OnInit {
   async printCPT(): Promise<void> {
     if (!this.permissionService.hasPermission('performance:view')) return;
     if (!this.studentProfile) await this.loadStudentProfile();
-    let exams = this.mockExams.length ? this.filteredMockExams : await this.fetchAllMockExams();
-    if (!exams.length) {
-      this.alert.error('No exam data to print');
-      return;
-    }
-    const batchStatsMap = new Map<string, SectionStats[]>();
-    const highestTotalMap = new Map<string, number>();
     this.exportingCPT = true;
-    for (const exam of exams) {
-      if (!exam.examId) continue;
-      try {
-        const res: any = await this.commonApi
-          .fetchData(
-            {
-              entiId: this.tenantId,
-              examId: exam.examId,
-              batchId: this.batchId,
-            },
-            'exam',
-            'result/batch-subject-stats',
-          )
-          .toPromise();
-        if (res?.status) {
-          batchStatsMap.set(exam.examId, res.data || []);
-          if (res.batchHighestTotal != null) {
-            highestTotalMap.set(exam.examId, res.batchHighestTotal);
+    const token = localStorage.getItem('token') || '';
+    const admissionNo = this.studentProfile?.basic?.admissionNo || this.student?.admissionNo || undefined;
+    const safeStuName = (this.studentProfile?.basic?.name || admissionNo || this.studentId || 'Student').replace(/[^A-Za-z0-9_-]/g, '_');
+    const enrNo = (admissionNo || this.studentId || '').replace(/[^A-Za-z0-9_-]/g, '_');
+
+    this.http
+      .post(
+        `${environment.baseURL}/communication/student-performance/report-pdf`,
+        {
+          entiId: this.tenantId,
+          studentId: this.studentId || undefined,
+          admissionNo,
+          academicYear: this.academicYear || undefined,
+          reportType: 'z7i',
+          examIds: this.mockExamFilter ? [this.mockExamFilter] : undefined,
+          fromDate: this.mockFromDate || undefined,
+          toDate: this.mockToDate || undefined,
+        },
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          responseType: 'blob',
+        },
+      )
+      .subscribe({
+        next: (blob: Blob) => {
+          this.exportingCPT = false;
+          if (!blob || !blob.type?.includes('pdf')) {
+            this.alert.error('Failed to export PDF');
+            return;
           }
-        }
-      } catch (e) {
-      } finally {
-        this.exportingCPT = false;
-      }
-    }
-    const html = await buildCPTPrintHtml(
-      this.getPrintStudent(),
-      exams,
-      batchStatsMap,
-      highestTotalMap,
-    );
-    const safeStuName = (this.studentProfile?.basic?.name || this.student?.admissionNo || this.studentId || 'Student').replace(/[^A-Za-z0-9_-]/g, '_');
-    const enrNo = (this.studentProfile?.basic?.admissionNo || this.studentId || '').replace(/[^A-Za-z0-9_-]/g, '_');
-    const name = `${safeStuName}_${enrNo}.pdf`;
-    await exportToPdf(html, name);
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${safeStuName}_${enrNo}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.URL.revokeObjectURL(url);
+        },
+        error: (err: any) => {
+          this.exportingCPT = false;
+          if (err?.status === 404) {
+            this.alert.error('No exam data to print');
+          } else {
+            this.alert.error('Failed to export PDF');
+          }
+        },
+      });
   }
 
   get schoolExamsInDateRange(): any[] {

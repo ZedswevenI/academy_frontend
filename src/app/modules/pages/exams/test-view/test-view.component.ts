@@ -212,6 +212,16 @@ export class TestViewComponent implements OnInit {
     const state: any = history.state;
     if (state?.exam) {
       this.examData = state.exam;
+      sessionStorage.setItem('examViewData', JSON.stringify(state.exam));
+    } else {
+      try {
+        const cached = sessionStorage.getItem('examViewData');
+        if (cached) {
+          this.examData = JSON.parse(cached);
+        }
+      } catch {
+        // Ignore malformed cached exam data
+      }
     }
     console.log('this.examData ', this.examData);
     this.tenantId = localStorage.getItem('tenantId') || '';
@@ -1560,6 +1570,7 @@ export class TestViewComponent implements OnInit {
           if (res?.status && res?.data) {
             this.examData = res.data;
             this.isDraft = this.examData.status === 'draft';
+            sessionStorage.setItem('examViewData', JSON.stringify(this.examData));
           }
         },
         error: (err) => console.error('Error reloading exam data:', err),

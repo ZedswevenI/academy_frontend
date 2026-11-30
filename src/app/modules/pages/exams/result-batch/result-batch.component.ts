@@ -49,6 +49,17 @@ export class ResultBatchComponent implements OnInit {
     if (state?.exam) {
       this.examData = state.exam;
       this.examId = state.exam.examId;
+      sessionStorage.setItem('examResultBatchData', JSON.stringify(state.exam));
+    } else {
+      try {
+        const cached = sessionStorage.getItem('examResultBatchData');
+        if (cached) {
+          this.examData = JSON.parse(cached);
+          this.examId = this.examData?.examId || '';
+        }
+      } catch {
+        // Ignore malformed cached exam data
+      }
     }
   }
 

@@ -288,59 +288,431 @@ export const buildCPTPrintHtml = async (
 // SCHOOL PRINT HTML
 // ─────────────────────────────────────────────────────────────────────────────
 
+const computeCbseGrade = (pct: number | null): string => {
+  if (pct == null || Number.isNaN(pct)) return '—';
+  if (pct >= 91) return 'A1';
+  if (pct >= 81) return 'A2';
+  if (pct >= 71) return 'B1';
+  if (pct >= 61) return 'B2';
+  if (pct >= 51) return 'C1';
+  if (pct >= 41) return 'C2';
+  if (pct >= 33) return 'D';
+  return 'E';
+};
+
+const gradeBadgeClass = (grade: string): string => {
+  const g = (grade || '').trim().toUpperCase();
+  if (g === 'A1') return 'grade-a1';
+  if (g === 'A2') return 'grade-a2';
+  if (g === 'B1' || g === 'B2') return 'grade-b';
+  if (g === 'C1' || g === 'C2') return 'grade-c';
+  if (g === 'D' || g === 'E') return 'grade-d';
+  return 'grade-neutral';
+};
+
+const formatBarVal = (v: number): string => {
+  const rounded = Math.round(v * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+};
+
 // Shared CSS for one report-card block, used by both the standalone
 // single-student document and the bulk wrapAllPages() document.
 const SCHOOL_BLOCK_CSS = `
     .exam-block {
-      background: #F7F06A;
-      padding: 20px 24px;
+      background: #ffffff;
+      padding: 0;
       margin-bottom: 0;
-      min-height: 1100px;
+      min-height: 1080px;
       display: flex;
       flex-direction: column;
       page-break-inside: avoid;
       break-inside: avoid;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      color: #0f172a;
     }
-    .school-header-table { width: 100%; border-collapse: collapse; margin-bottom: 0; }
-    .school-header-table td { vertical-align: middle; padding: 0; border: none; }
-    .school-header-table .logo-cell { width: 84px; padding-right: 14px; }
-    .school-header-table .logo-cell img { display: block; }
-    .school-info h2 { font-size: 16pt; font-weight: 800; color: #1a3a6b; letter-spacing: 0.5px; }
-    .school-info .affiliation { font-size: 9pt; font-weight: 700; color: #333; }
-    .school-info .addr, .school-info .contact { font-size: 8.5pt; color: #444; }
-    .exam-block hr { border: none; border-top: 2px solid #1a3a6b; margin: 10px 0; }
-    .report-title { font-size: 13pt; font-weight: 800; color: #111; margin-bottom: 2px; }
-    .report-subtitle { font-size: 11pt; font-weight: 700; color: #333; margin-bottom: 10px; }
-    .student-info { margin-bottom: 10px; }
-    .student-info div { display: flex; gap: 8px; font-size: 10pt; margin-bottom: 2px; }
-    .student-info span:first-child { width: 150px; color: #333; }
-    .marks-table { width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 10px; }
-    .marks-table th { background: #1a3a6b; color: #fff; padding: 6px 10px; text-align: left; font-weight: 700; }
-    .marks-table td { border: 1px solid #ccc; padding: 5px 10px; background: #fff; }
-    .marks-table tr:nth-child(even) td { background: #eef2f8; }
-    .overall-pct { background: #f3c98a; padding: 8px 14px; font-size: 10.5pt; font-weight: 700; display: flex; gap: 10px; margin-bottom: 16px; color: #5a3d00; }
-    .chart-wrap { display: flex; height: 200px; margin-bottom: 8px; }
-    .chart-ygrid { display: flex; flex-direction: column; justify-content: space-between; font-size: 8pt; color: #666; padding-right: 6px; text-align: right; width: 28px; }
-    .chart-bars { flex: 1; display: flex; align-items: flex-end; gap: 10px; border-left: 1px solid #999; border-bottom: 1px solid #999; padding: 0 10px; }
-    .bar-group { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
-    .bar-set { width: 100%; max-width: 70px; height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 3px; }
-    .bar-col { flex: 1; max-width: 18px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
-    .bar-value { font-size: 7pt; font-weight: 700; margin-bottom: 2px; }
-    .bar-fill { width: 100%; }
-    .bar-fill.student { background: #16a34a; }
-    .bar-fill.highest { background: #2563eb; }
-    .bar-fill.average { background: #9333ea; }
-    .bar-label { font-size: 8pt; margin-top: 4px; color: #333; }
-    .chart-legend { display: flex; gap: 16px; font-size: 8.5pt; color: #333; margin-bottom: 10px; }
-    .legend-item { display: flex; align-items: center; }
-    .legend-dot { display: inline-block; width: 10px; height: 10px; margin-right: 4px; }
-    .legend-dot.student { background: #16a34a; }
-    .legend-dot.highest { background: #2563eb; }
-    .legend-dot.average { background: #9333ea; }
-    .date-row { font-size: 9.5pt; font-weight: 700; border-top: 1px solid #333; padding-top: 6px; margin-bottom: 8px; }
-    .indicators-title { font-size: 9.5pt; font-weight: 700; margin-bottom: 4px; }
-    .indicators-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
-    .indicators-table td { border: 1px solid #333; padding: 3px 4px; background: #fff; }
+    .sp-header {
+      background: #0d2553;
+      color: #ffffff;
+      padding: 16px 24px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 4px solid #f5b82e;
+    }
+    .sp-header-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .sp-logo-box {
+      width: 58px;
+      height: 58px;
+      background: #ffffff;
+      border-radius: 6px;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .sp-logo-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .sp-school-name {
+      font-size: 16pt;
+      font-weight: 800;
+      color: #f5b82e;
+      letter-spacing: 0.4px;
+      line-height: 1.15;
+    }
+    .sp-affiliation {
+      font-size: 8.5pt;
+      font-weight: 600;
+      color: #ffffff;
+      margin-top: 2px;
+    }
+    .sp-addr, .sp-contact {
+      font-size: 7.8pt;
+      color: #cbd5e1;
+      margin-top: 1px;
+    }
+    .sp-header-right {
+      text-align: right;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+    }
+    .sp-pill {
+      display: inline-block;
+      border: 1px solid #f5b82e;
+      color: #f5b82e;
+      border-radius: 999px;
+      padding: 3px 12px;
+      font-size: 7.5pt;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+    }
+    .sp-exam-name {
+      font-size: 13pt;
+      font-weight: 700;
+      color: #f5b82e;
+      margin-top: 8px;
+      line-height: 1.2;
+    }
+    .sp-session {
+      font-size: 8.5pt;
+      color: #e2e8f0;
+      margin-top: 2px;
+    }
+    .sp-body {
+      padding: 16px 24px 12px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .sp-top-cards {
+      display: flex;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .sp-student-card {
+      flex: 1;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 12px 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      row-gap: 10px;
+      column-gap: 16px;
+    }
+    .sp-field-label {
+      font-size: 7.2pt;
+      font-weight: 600;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 2px;
+    }
+    .sp-field-val {
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .sp-overall-card {
+      width: 215px;
+      background: #0d2553;
+      border-radius: 8px;
+      padding: 12px 16px;
+      text-align: center;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .sp-overall-label {
+      font-size: 7.2pt;
+      font-weight: 600;
+      color: #cbd5e1;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .sp-overall-pct {
+      font-size: 21pt;
+      font-weight: 800;
+      color: #f5b82e;
+      line-height: 1.15;
+      margin: 3px 0;
+    }
+    .sp-overall-sub {
+      font-size: 7.8pt;
+      color: #e2e8f0;
+    }
+    .sp-sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .sp-sec-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 9.5pt;
+      font-weight: 800;
+      color: #0d2553;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .sp-gold-bar {
+      display: inline-block;
+      width: 3px;
+      height: 13px;
+      background: #f5b82e;
+      border-radius: 2px;
+    }
+    .sp-table-wrap {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    .sp-marks-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9pt;
+    }
+    .sp-marks-table th {
+      background: #0d2553;
+      color: #ffffff;
+      padding: 8px 12px;
+      font-size: 7.8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      text-align: center;
+    }
+    .sp-marks-table th:first-child { text-align: left; }
+    .sp-marks-table td {
+      padding: 7px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      text-align: center;
+      color: #1e293b;
+      background: #ffffff;
+    }
+    .sp-marks-table td:first-child { text-align: left; font-weight: 500; }
+    .sp-marks-table tr.sp-total-row td {
+      background: #f8fafc;
+      font-weight: 700;
+      color: #0f172a;
+      border-bottom: none;
+      border-top: 1px solid #e2e8f0;
+    }
+    .sp-grade-pill {
+      display: inline-block;
+      min-width: 28px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 7.8pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .grade-a1 { background: #dcfce7; color: #15803d; }
+    .grade-a2 { background: #dbeafe; color: #1d4ed8; }
+    .grade-b { background: #fef3c7; color: #b45309; }
+    .grade-c { background: #ffedd5; color: #c2410c; }
+    .grade-d { background: #fee2e2; color: #b91c1c; }
+    .grade-neutral { background: #f1f5f9; color: #334155; }
+    .sp-legend {
+      display: flex;
+      gap: 14px;
+      font-size: 8pt;
+      color: #334155;
+      align-items: center;
+    }
+    .sp-legend-item { display: flex; align-items: center; gap: 5px; }
+    .sp-legend-dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+    }
+    .sp-legend-dot.student { background: #0d2553; }
+    .sp-legend-dot.highest { background: #f5b82e; }
+    .sp-legend-dot.average { background: #64748b; }
+    .sp-chart-card {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 14px 16px 10px;
+      margin-bottom: 16px;
+      background: #ffffff;
+    }
+    .sp-chart-inner {
+      display: flex;
+      align-items: stretch;
+      height: 175px;
+    }
+    .sp-y-title {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      font-size: 7.5pt;
+      color: #64748b;
+      text-align: center;
+      padding-left: 4px;
+      margin-right: 4px;
+    }
+    .sp-ygrid {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: 7.5pt;
+      color: #64748b;
+      padding-right: 8px;
+      text-align: right;
+      width: 28px;
+      padding-bottom: 18px;
+    }
+    .sp-plot-area {
+      flex: 1;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .sp-bars-stage {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      border-bottom: 1px solid #cbd5e1;
+      padding: 0 10px;
+    }
+    .sp-gridline {
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-top: 1px dashed #e2e8f0;
+      pointer-events: none;
+    }
+    .sp-bar-group {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      position: relative;
+      z-index: 1;
+    }
+    .sp-bar-set {
+      width: 100%;
+      max-width: 68px;
+      height: 100%;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 3px;
+    }
+    .sp-bar-col {
+      flex: 1;
+      max-width: 18px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+    }
+    .sp-bar-val {
+      font-size: 6.5pt;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 2px;
+      line-height: 1;
+    }
+    .sp-bar-fill {
+      width: 100%;
+      border-radius: 2px 2px 0 0;
+    }
+    .sp-bar-fill.student { background: #0d2553; }
+    .sp-bar-fill.highest { background: #f5b82e; }
+    .sp-bar-fill.average { background: #64748b; }
+    .sp-x-labels {
+      display: flex;
+      gap: 8px;
+      padding: 5px 10px 0;
+      height: 18px;
+    }
+    .sp-x-label {
+      flex: 1;
+      text-align: center;
+      font-size: 7.5pt;
+      font-weight: 700;
+      color: #334155;
+    }
+    .sp-ind-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 8pt;
+    }
+    .sp-ind-table th {
+      background: #0d2553;
+      color: #ffffff;
+      padding: 6px 8px;
+      font-weight: 600;
+      text-align: center;
+      border-right: 1px solid #1e3a6d;
+    }
+    .sp-ind-table th:first-child { text-align: left; padding-left: 12px; }
+    .sp-ind-table th:last-child { border-right: none; }
+    .sp-ind-table td {
+      background: #ffffff;
+      color: #0f172a;
+      padding: 6px 8px;
+      text-align: center;
+      font-weight: 700;
+      border-right: 1px solid #f1f5f9;
+    }
+    .sp-ind-table td:first-child { text-align: left; padding-left: 12px; font-weight: 600; color: #334155; }
+    .sp-ind-table td:last-child { border-right: none; }
+    .sp-footer {
+      margin-top: auto;
+      padding: 14px 24px 12px;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-end;
+    }
+    .sp-issued {
+      text-align: right;
+      font-size: 7.5pt;
+      color: #64748b;
+      line-height: 1.4;
+    }
+    .sp-issued strong { color: #334155; }
 `;
 
 // One complete report-card block (header + marks table + chart + indicators)
@@ -357,118 +729,213 @@ const buildSchoolExamBlockHtml = (
   const subjects = exam.subjects || [];
   const hasBatchStats = subjects.some((s) => s.avgObtained != null || s.maxObtained != null);
 
+  let sumMax = 0;
+  let sumObt = 0;
   const rows = subjects
     .map((sub) => {
-      const pct = sub.maxMarks ? Math.round((sub.obtainedMarks / sub.maxMarks) * 100) : null;
+      const maxM = sub.maxMarks != null ? Number(sub.maxMarks) : null;
+      const obtM = sub.obtainedMarks != null ? Number(sub.obtainedMarks) : null;
+      if (maxM != null && !Number.isNaN(maxM)) sumMax += maxM;
+      if (obtM != null && !Number.isNaN(obtM)) sumObt += obtM;
+      const pctVal = maxM && obtM != null ? Math.round((obtM / maxM) * 100) : null;
+      const grade = (sub.grade || '').trim() || computeCbseGrade(pctVal);
       return `
       <tr>
-        <td>${sub.subjectName || '—'}</td>
-        <td class="text-center">${sub.maxMarks ?? '—'}</td>
-        <td class="text-center">${sub.obtainedMarks ?? '—'}</td>
-        <td class="text-center">${pct != null ? pct : '—'}</td>
-        <td class="text-center">${sub.grade || '—'}</td>
+        <td>${esc(sub.subjectName || '—')}</td>
+        <td>${sub.maxMarks ?? '—'}</td>
+        <td>${sub.obtainedMarks ?? '—'}</td>
+        <td>${pctVal != null ? pctVal : '—'}</td>
+        <td><span class="sp-grade-pill ${gradeBadgeClass(grade)}">${esc(grade)}</span></td>
       </tr>`;
     })
     .join('');
 
+  const totalMax = exam.totalMarks ?? sumMax;
+  const totalObt = exam.obtainedMarks ?? sumObt;
+  const overallPctNum =
+    exam.percentage != null
+      ? Number(exam.percentage)
+      : totalMax
+      ? (totalObt / totalMax) * 100
+      : null;
+  const overallPctStr = overallPctNum != null ? overallPctNum.toFixed(1) : '—';
+  const overallGrade = computeCbseGrade(overallPctNum);
+
+  const clamp = (v: number) => Math.max(0, Math.min(100, v));
   const bars = subjects
     .map((sub) => {
-      const studentPct = sub.maxMarks ? Math.round((sub.obtainedMarks / sub.maxMarks) * 100) : 0;
-      const highestPct = sub.maxObtained != null && sub.maxMarks ? Math.round((sub.maxObtained / sub.maxMarks) * 100) : null;
-      const avgPct = sub.avgObtained != null && sub.maxMarks ? Math.round((sub.avgObtained / sub.maxMarks) * 100) : null;
-      const clamp = (v: number) => Math.max(0, Math.min(100, v));
+      const studentPct = sub.maxMarks ? (Number(sub.obtainedMarks || 0) / Number(sub.maxMarks)) * 100 : 0;
+      const highestPct =
+        sub.maxObtained != null && sub.maxMarks
+          ? (Number(sub.maxObtained) / Number(sub.maxMarks)) * 100
+          : null;
+      const avgPct =
+        sub.avgObtained != null && sub.maxMarks
+          ? (Number(sub.avgObtained) / Number(sub.maxMarks)) * 100
+          : null;
       const studentBar = `
-          <div class="bar-col">
-            <div class="bar-value">${studentPct || 0}</div>
-            <div class="bar-fill student" style="height:${clamp(studentPct)}%;"></div>
+          <div class="sp-bar-col">
+            <div class="sp-bar-val">${formatBarVal(studentPct)}</div>
+            <div class="sp-bar-fill student" style="height:${clamp(studentPct)}%;"></div>
           </div>`;
-      const highestBar = highestPct != null
-        ? `
-          <div class="bar-col">
-            <div class="bar-value">${highestPct}</div>
-            <div class="bar-fill highest" style="height:${clamp(highestPct)}%;"></div>
+      const highestBar =
+        highestPct != null
+          ? `
+          <div class="sp-bar-col">
+            <div class="sp-bar-val">${formatBarVal(highestPct)}</div>
+            <div class="sp-bar-fill highest" style="height:${clamp(highestPct)}%;"></div>
           </div>`
-        : '';
-      const avgBar = avgPct != null
-        ? `
-          <div class="bar-col">
-            <div class="bar-value">${avgPct}</div>
-            <div class="bar-fill average" style="height:${clamp(avgPct)}%;"></div>
+          : '';
+      const avgBar =
+        avgPct != null
+          ? `
+          <div class="sp-bar-col">
+            <div class="sp-bar-val">${formatBarVal(avgPct)}</div>
+            <div class="sp-bar-fill average" style="height:${clamp(avgPct)}%;"></div>
           </div>`
-        : '';
+          : '';
       return `
-      <div class="bar-group">
-        <div class="bar-set">${studentBar}${highestBar}${avgBar}</div>
-        <div class="bar-label">${subjectAbbrev(sub.subjectName)}</div>
+      <div class="sp-bar-group">
+        <div class="sp-bar-set">${studentBar}${highestBar}${avgBar}</div>
       </div>`;
     })
     .join('');
 
-  const gradeBandRows = `
-    <tr>${GRADE_BANDS.map((b) => `<td class="text-center">${b.desc}</td>`).join('')}</tr>
-    <tr>${GRADE_BANDS.map((b) => `<td class="text-center fw-bold">${b.grade}</td>`).join('')}</tr>`;
+  const xLabels = subjects
+    .map((sub) => `<div class="sp-x-label">${esc(subjectAbbrev(sub.subjectName))}</div>`)
+    .join('');
+
+  const reportDateStr = exam.examDate ? formatDateDMY(exam.examDate) : formatDateDMY(Date.now());
+  const classSection = `${toRoman(student.classNo)}${student.section ? ' – ' + student.section : ''}`;
 
   return `
     <div class="exam-block">
-      <table class="school-header-table">
-        <tr>
-          <td class="logo-cell">${logoHtml}</td>
-          <td class="school-info">
-            <h2>${SCHOOL_NAME}</h2>
-            <p class="affiliation">${SCHOOL_AFFILIATION}</p>
-            <p class="addr">${SCHOOL_ADDRESS}</p>
-            <p class="contact">${SCHOOL_PHONE} | ${SCHOOL_WEBSITE}</p>
-          </td>
-        </tr>
-      </table>
-      <hr/>
-      <div class="report-title">SCHOLASTIC PERFORMANCE</div>
-      <div class="report-subtitle">${exam.examName || 'Exam'}${student.academicYear ? ' (Academic Session ' + student.academicYear + ')' : ''}</div>
-
-      <div class="student-info">
-        <div><span>Name of the Student</span><span>:</span><strong>${student.studentName || '—'}</strong></div>
-        <div><span>ID No</span><span>:</span><strong>${student.admissionNo || '—'}</strong></div>
-        <div><span>Class &amp; Section</span><span>:</span><strong>${toRoman(student.classNo)}${student.section ? '-' + student.section : ''}</strong></div>
-      </div>
-
-      <table class="marks-table">
-        <thead>
-          <tr>
-            <th>Subjects</th>
-            <th class="text-center">Max Mark</th>
-            <th class="text-center">${exam.examName || 'Marks'}</th>
-            <th class="text-center">Percentage</th>
-            <th class="text-center">Grade</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows || '<tr><td colspan="5" style="text-align:center;color:#888;">No subject data</td></tr>'}
-        </tbody>
-      </table>
-
-      <div class="overall-pct">
-        <span>Overall Percentage</span><span>:</span>
-        <strong>${exam.percentage != null ? exam.percentage.toFixed(1) : '—'}</strong>
-      </div>
-
-      <div class="chart-wrap">
-        <div class="chart-ygrid">
-          ${[100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0].map((v) => `<span>${v}</span>`).join('')}
+      <div class="sp-header">
+        <div class="sp-header-left">
+          <div class="sp-logo-box">${logoHtml}</div>
+          <div>
+            <div class="sp-school-name">${SCHOOL_NAME}</div>
+            <div class="sp-affiliation">${SCHOOL_AFFILIATION}</div>
+            <div class="sp-addr">${SCHOOL_ADDRESS}</div>
+            <div class="sp-contact">${SCHOOL_PHONE}  |  ${SCHOOL_WEBSITE}</div>
+          </div>
         </div>
-        <div class="chart-bars">${bars}</div>
-      </div>
-      <div class="chart-legend">
-        <span class="legend-item"><span class="legend-dot student"></span>Student Score</span>
-        ${hasBatchStats ? '<span class="legend-item"><span class="legend-dot highest"></span>Highest Score</span>' : ''}
-        ${hasBatchStats ? '<span class="legend-item"><span class="legend-dot average"></span>Average score</span>' : ''}
+        <div class="sp-header-right">
+          <div class="sp-pill">SCHOLASTIC PERFORMANCE</div>
+          <div class="sp-exam-name">${esc(exam.examName || 'Exam')}</div>
+          ${student.academicYear ? `<div class="sp-session">Academic Session ${esc(student.academicYear)}</div>` : ''}
+        </div>
       </div>
 
-      <div class="date-row">Date : ${exam.examDate ? formatDateDMY(exam.examDate) : '—'}</div>
+      <div class="sp-body">
+        <div class="sp-top-cards">
+          <div class="sp-student-card">
+            <div>
+              <div class="sp-field-label">NAME OF THE STUDENT</div>
+              <div class="sp-field-val">${esc(student.studentName || '—')}</div>
+            </div>
+            <div>
+              <div class="sp-field-label">STUDENT ID NO.</div>
+              <div class="sp-field-val">${esc(student.admissionNo || '—')}</div>
+            </div>
+            <div>
+              <div class="sp-field-label">CLASS &amp; SECTION</div>
+              <div class="sp-field-val">${esc(classSection)}</div>
+            </div>
+            <div>
+              <div class="sp-field-label">REPORT DATE</div>
+              <div class="sp-field-val">${esc(reportDateStr)}</div>
+            </div>
+          </div>
+          <div class="sp-overall-card">
+            <div class="sp-overall-label">OVERALL PERCENTAGE</div>
+            <div class="sp-overall-pct">${overallPctStr !== '—' ? overallPctStr + '%' : '—'}</div>
+            <div class="sp-overall-sub">Total: ${totalObt ?? '—'} / ${totalMax ?? '—'} &nbsp;•&nbsp; Grade: ${esc(overallGrade)}</div>
+          </div>
+        </div>
 
-      <div class="indicators-title">DESCRIPTIVE INDICATORS (SCHOLASTIC)</div>
-      <table class="indicators-table">
-        <tbody>${gradeBandRows}</tbody>
-      </table>
+        <div class="sp-sec-head">
+          <div class="sp-sec-title"><span class="sp-gold-bar"></span> SUBJECT-WISE MARKS BREAKDOWN</div>
+        </div>
+        <div class="sp-table-wrap">
+          <table class="sp-marks-table">
+            <thead>
+              <tr>
+                <th>SUBJECTS</th>
+                <th>MAX MARK</th>
+                <th>${esc((exam.examName || 'MARKS').toUpperCase())}</th>
+                <th>PERCENTAGE (%)</th>
+                <th>GRADE</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows || '<tr><td colspan="5" style="text-align:center;color:#888;">No subject data</td></tr>'}
+              <tr class="sp-total-row">
+                <td>Overall Total / Percentage</td>
+                <td>${totalMax ?? '—'}</td>
+                <td>${totalObt ?? '—'}</td>
+                <td>${overallPctStr !== '—' ? overallPctStr + '%' : '—'}</td>
+                <td><span class="sp-grade-pill ${gradeBadgeClass(overallGrade)}">${esc(overallGrade)}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sp-sec-head">
+          <div class="sp-sec-title"><span class="sp-gold-bar"></span> PERFORMANCE COMPARISON (MARKS %)</div>
+          <div class="sp-legend">
+            <span class="sp-legend-item"><span class="sp-legend-dot student"></span>Student Score</span>
+            ${hasBatchStats ? '<span class="sp-legend-item"><span class="sp-legend-dot highest"></span>Highest Score</span>' : ''}
+            ${hasBatchStats ? '<span class="sp-legend-item"><span class="sp-legend-dot average"></span>Average Score</span>' : ''}
+          </div>
+        </div>
+        <div class="sp-chart-card">
+          <div class="sp-chart-inner">
+            <div class="sp-y-title">Mark, Average (%)</div>
+            <div class="sp-ygrid">
+              <span>100</span><span>80</span><span>60</span><span>40</span><span>20</span><span>0</span>
+            </div>
+            <div class="sp-plot-area">
+              <div class="sp-bars-stage">
+                <div class="sp-gridline" style="top:0%;"></div>
+                <div class="sp-gridline" style="top:20%;"></div>
+                <div class="sp-gridline" style="top:40%;"></div>
+                <div class="sp-gridline" style="top:60%;"></div>
+                <div class="sp-gridline" style="top:80%;"></div>
+                ${bars}
+              </div>
+              <div class="sp-x-labels">${xLabels}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-sec-head">
+          <div class="sp-sec-title"><span class="sp-gold-bar"></span> DESCRIPTIVE INDICATORS (SCHOLASTIC)</div>
+        </div>
+        <div class="sp-table-wrap" style="margin-bottom:0;">
+          <table class="sp-ind-table">
+            <thead>
+              <tr>
+                <th>Mark Range</th>
+                ${GRADE_BANDS.map((b) => `<th>${b.desc.replace('-', '–')}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Grade</td>
+                ${GRADE_BANDS.map((b) => `<td>${b.grade}</td>`).join('')}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sp-footer">
+        <div class="sp-issued">
+          <div>Issued on: <strong>${esc(reportDateStr)}</strong></div>
+          <div>Suguna PIP School • Coimbatore</div>
+        </div>
+      </div>
     </div>`;
 };
 
@@ -537,19 +1004,17 @@ export const buildSchoolPrintHtml = async (
     <!DOCTYPE html>
     <html>
     <head>
-      <title>Academic Performance Report — ${esc(student.studentName)}</title>
+      <title>Scholastic Performance — ${esc(student.studentName)}</title>
       <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11pt; color: #111; padding: 20px 30px; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11pt; color: #111; padding: 0; }
         .page { page-break-after: always; }
         .page:last-child { page-break-after: auto; }
-        .logo-header { text-align: center; margin-bottom: 6px; }
-        .logo-header img { display: block; margin: 0 auto; }
-        ${REPORT_COMMON_CSS}
+        ${SCHOOL_BLOCK_CSS}
         @media print {
-          body { padding: 8px 15px; }
+          body { padding: 0; }
           .page { page-break-after: always; }
-          @page { margin: 10mm 12mm; }
+          @page { margin: 8mm; }
         }
       </style>
     </head>
@@ -607,24 +1072,15 @@ export const buildSchoolPageHtml = async (
 ): Promise<string> => {
   const logo = await getSchoolLogoBase64();
   const logoHtml = logo
-    ? `<img src="${logo}" alt="Suguna PIP School" style="height:64px;width:64px;object-fit:contain;" />`
-    : `<h2 style="font-size:16pt;font-weight:800;">${SCHOOL_NAME}</h2>`;
-  const examBlocksHtml = schoolExams
-    .map((exam: any) => buildSchoolExamTableHtml(exam))
+    ? `<img src="${logo}" alt="Suguna PIP School" />`
+    : `<span style="font-size:10pt;font-weight:800;color:#0d2553;">PIP</span>`;
+  const examBlocksHtml = (schoolExams || [])
+    .map((exam: any) => buildSchoolExamBlockHtml(student, exam, logoHtml))
     .join('');
 
   return `
     <div class="page">
-      <div class="logo-header">${logoHtml}</div>
-      <hr class="header-divider" />
-      <div class="report-main-title">Academic Performance Report</div>
-      ${buildStudentDetailsHtml(student)}
-      <div class="scorecard-heading">Score Card</div>
       ${examBlocksHtml || '<p style="text-align:center;color:#888;padding:20px;">No school exam data available.</p>'}
-      <div class="report-signoff">
-        <div>Regards,</div>
-        <div class="team">Team Z7i</div>
-      </div>
     </div>`;
 };
 
@@ -686,7 +1142,9 @@ export const buildSchoolPageHtml = async (
 // };
 
 export const wrapAllPages = (pages: string[], type: 'cpt' | 'school'): string => {
-  const sharedStyles = `
+  const sharedStyles = type === 'school'
+    ? SCHOOL_BLOCK_CSS
+    : `
     .logo-header { text-align:center; margin-bottom:6px; }
     .logo-header img { display:block; margin:0 auto; }
     ${REPORT_COMMON_CSS}`;
@@ -699,7 +1157,7 @@ export const wrapAllPages = (pages: string[], type: 'cpt' | 'school'): string =>
       <style>
         * { box-sizing:border-box; margin:0; padding:0; }
         body { font-family:'Segoe UI',Arial,sans-serif; font-size:11pt; color:#111; }
-        .page { padding:20px 30px; }
+        .page { padding:${type === 'school' ? '0' : '20px 30px'}; }
         .text-center { text-align:center !important; }
         .fw-bold { font-weight:700; }
         ${sharedStyles}
@@ -780,11 +1238,13 @@ export const exportToPdf = async (
         '.logo-header,.student-table, .exam-block'
       );
       const blockList = blocks.length ? Array.from(blocks) : [pageEl];
+      const renderScale = pageList.length > 5 || blockList.length > 5 ? 1.5 : 2;
+      const jpegQuality = renderScale < 2 ? 0.85 : 0.92;
       for (const block of blockList) {
         block.style.pageBreakInside = 'avoid';
         block.style.breakInside = 'avoid';
         const canvas = await html2canvas(block, {
-          scale: 2,
+          scale: renderScale,
           useCORS: true,
           allowTaint: true,
           backgroundColor: '#ffffff',
@@ -792,8 +1252,8 @@ export const exportToPdf = async (
           windowWidth: 794,
           logging: false
         });
-        const imgData = canvas.toDataURL('image/jpeg', 0.92);
-        const blockHeightMm = (canvas.height / 2) * pxToMm;
+        const imgData = canvas.toDataURL('image/jpeg', jpegQuality);
+        const blockHeightMm = (canvas.height / renderScale) * pxToMm;
         if (!isFirst && currentYMm + blockHeightMm > pdfHeight - margin) {
           pdf.addPage();
           fillPageBackground();
@@ -805,12 +1265,12 @@ export const exportToPdf = async (
         if (blockHeightMm > usableHeight) {
           const canvasWidth = canvas.width;
           const canvasHeight = canvas.height;
-          const sliceHeightPx = Math.floor(usableHeight / pxToMm) * 2;
+          const sliceHeightPx = Math.floor(usableHeight / pxToMm) * renderScale;
           let yPosPx = 0;
           while (yPosPx < canvasHeight) {
             const remainPx = canvasHeight - yPosPx;
             const currentSlicePx = Math.min(sliceHeightPx, remainPx);
-            const currentSliceMm = (currentSlicePx / 2) * pxToMm;
+            const currentSliceMm = (currentSlicePx / renderScale) * pxToMm;
             if (currentYMm + currentSliceMm > pdfHeight - margin && yPosPx > 0) {
               pdf.addPage();
               fillPageBackground();
@@ -823,7 +1283,7 @@ export const exportToPdf = async (
             if (ctx) {
               ctx.drawImage(canvas, 0, yPosPx, canvasWidth, currentSlicePx, 0, 0, canvasWidth, currentSlicePx);
             }
-            const sliceData = sliceCanvas.toDataURL('image/jpeg', 0.92);
+            const sliceData = sliceCanvas.toDataURL('image/jpeg', jpegQuality);
             pdf.addImage(sliceData, 'JPEG', margin, currentYMm, usableWidth, currentSliceMm);
             currentYMm += currentSliceMm;
             yPosPx += currentSlicePx;

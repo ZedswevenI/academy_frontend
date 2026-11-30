@@ -1,16 +1,16 @@
 import { Component, OnInit } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { CommonapiService } from '../../../../service/commonapi/commonapi.service';
 import { AlertService } from '../../../../service/alert/alert.service';
 import { BredcrumpService } from '../../../../service/bredcrump/bredcrump.service';
 import { BackNavigationService } from '../../../../service/navigation/back-navigation.service';
+import { environment } from '../../../../../environments/environments';
 import {
-  buildCPTPageHtml,
   buildSchoolPageHtml,
   wrapAllPages,
   exportToPdf,
   PrintStudent,
-  SectionStats,
 } from '../print.helper';
 
 @Component({
@@ -39,6 +39,7 @@ export class BatchperformanceComponent implements OnInit {
 
   constructor(
     private router: Router,
+    private http: HttpClient,
     private commonApi: CommonapiService,
     private alert: AlertService,
     private breadcrump: BredcrumpService,
@@ -176,83 +177,52 @@ export class BatchperformanceComponent implements OnInit {
     return '#991b1b';
   }
 
-  async printAllCPT(): Promise<void> {
+  printAllCPT(): void {
     if (!this.batchId || !this.academicYear) {
       this.alert.error('Select batch and year first');
       return;
     }
     this.printingAllCPT = true;
-    try {
-      const students = await this.fetchAllBatchStudents();
-      if (!students.length) {
-        this.alert.error('No students found');
-        return;
-      }
-
-      const allPages: string[] = [];
-      for (const s of students) {
-        const [mockExams, profile] = await Promise.all([
-          this.fetchStudentMockExams(s.studentId),
-          this.fetchStudentProfile(s.studentId),
-        ]);
-        if (!mockExams.length) continue;
-
-        const batchStatsMap = new Map<string, SectionStats[]>();
-        const highestTotalMap = new Map<string, number>();
-        for (const exam of mockExams) {
-          if (!exam.examId) continue;
-          try {
-            const res: any = await this.commonApi
-              .fetchData(
-                {
-                  entiId: this.tenantId,
-                  examId: exam.examId,
-                  batchId: this.batchId,
-                },
-                'exam',
-                'result/batch-subject-stats',
-              )
-              .toPromise();
-            if (res?.status) {
-              batchStatsMap.set(exam.examId, res.data || []);
-              if (res.batchHighestTotal != null) {
-                highestTotalMap.set(exam.examId, res.batchHighestTotal);
-              }
-            }
-          } catch (e) {}
-        }
-
-        const printStudent: PrintStudent = {
-          studentName: profile?.basic?.name || s.studentName || '—',
-          admissionNo: profile?.basic?.admissionNo || s.admissionNo || '—',
-          classNo: profile?.basic?.classNo || null,
-          programName: profile?.program?.programName || '—',
-          batchCode: this.batchCode || '—',
-        };
-
-        const pageHtml = await buildCPTPageHtml(
-          printStudent,
-          mockExams,
-          batchStatsMap,
-          highestTotalMap,
-        );
-        allPages.push(pageHtml);
-      }
-
-      if (!allPages.length) {
-        this.alert.error('No data to print');
-        return;
-      }
-      const html = wrapAllPages(allPages, 'cpt');
-      await exportToPdf(
-        html,
-        `CPT_Batch_${this.batchCode}_${this.academicYear}.pdf`,
-      );
-    } catch (err) {
-      this.alert.error('Failed to export PDF');
-    } finally {
-      this.printingAllCPT = false;
-    }
+    const token = localStorage.getItem('token') || '';
+    this.http
+      .post(
+        `${environment.baseURL}/communication/student-performance/batch-report-pdf`,
+        {
+          entiId: this.tenantId,
+          batchId: this.batchId,
+          academicYear: this.academicYear,
+          reportType: 'z7i',
+        },
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          responseType: 'blob',
+        },
+      )
+      .subscribe({
+        next: (blob: Blob) => {
+          this.printingAllCPT = false;
+          if (!blob || !blob.type?.includes('pdf')) {
+            this.alert.error('Failed to export PDF');
+            return;
+          }
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `CPT_Batch_${this.batchCode}_${this.academicYear}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.URL.revokeObjectURL(url);
+        },
+        error: (err: any) => {
+          this.printingAllCPT = false;
+          if (err?.status === 404) {
+            this.alert.error('No data to print');
+          } else {
+            this.alert.error('Failed to export PDF');
+          }
+        },
+      });
   }
 
   async printAllSchool(): Promise<void> {
