@@ -37,6 +37,7 @@ export class StudentViewComponent implements OnInit {
   showEditModal = false;
   editLoading = false;
   editForm!: FormGroup;
+  languageOptions: any[] = [];
   columnsArray = [
     { key: 'date', label: 'Date', sortable: false },
     { key: 'period', label: 'Period', sortable: false },
@@ -134,7 +135,30 @@ export class StudentViewComponent implements OnInit {
       return;
     }
     this.initEditForm();
+    this.loadLanguageSubjects();
     this.loadStudentData();
+  }
+
+  private loadLanguageSubjects(): void {
+    this.commonApi
+      .fetchData({ entiId: this.entiId, limit: 200 }, 'ims/subject', 'list')
+      .subscribe({
+        next: (res: any) => {
+          const list = Array.isArray(res?.data) ? res.data : res?.data?.docs || [];
+          this.languageOptions = list.filter((s: any) => {
+            const name = safeTrim(s.subjectName).toLowerCase();
+            return (name === 'tamil' || name === 'hindi') && s.isActive !== false;
+          });
+        },
+        error: () => {
+          this.languageOptions = [];
+        },
+      });
+  }
+
+  get showLanguageField(): boolean {
+    const cls = Number(this.student?.basic?.classNo);
+    return cls === 9 || cls === 10 || !!this.student?.basic?.languageSubjectName;
   }
 
   ngOnDestroy(): void {
@@ -156,6 +180,7 @@ export class StudentViewComponent implements OnInit {
       city: [''],
       gender: [''],
       dob: [''],
+      languageSubjectId: [''],
     });
   }
 
@@ -175,6 +200,7 @@ export class StudentViewComponent implements OnInit {
       city: b.city || '',
       gender: b.gender || '',
       dob: b.dob ? this.epochToDateInput(b.dob) : '',
+      languageSubjectId: b.languageSubjectId || '',
     });
     this.showEditModal = true;
   }
@@ -190,6 +216,8 @@ export class StudentViewComponent implements OnInit {
       return;
     }
     const v = this.editForm.value;
+    const selectedLangId = safeTrim(v.languageSubjectId);
+    const selectedLang = this.languageOptions.find((l: any) => String(l._id) === selectedLangId);
     const payload: any = {
       entiId: this.entiId,
       studentId: this.studentId,
@@ -206,6 +234,8 @@ export class StudentViewComponent implements OnInit {
       city: safeTrim(v.city) || null,
       gender: safeTrim(v.gender) || null,
       dob: v.dob ? new Date(`${v.dob}T00:00:00`).getTime() : null,
+      languageSubjectId: selectedLangId || null,
+      languageSubjectName: selectedLang ? selectedLang.subjectName : null,
     };
     this.editLoading = true;
     this.commonApi

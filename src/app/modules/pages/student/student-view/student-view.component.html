@@ -90,6 +90,10 @@
                         <p>{{ student.basic?.parentName || '—' }}</p>
                         <p class="mb-1"><strong>Parent Mobile</strong></p>
                         <p>{{ student.basic?.parentMobile || '—' }}</p>
+                        <ng-container *ngIf="showLanguageField">
+                            <p class="mb-1"><strong>Language (Lan 2)</strong></p>
+                            <p>{{ student.basic?.languageSubjectName || '—' }}</p>
+                        </ng-container>
                         <ng-container *ngIf="student.basic?.addressLine1">
                             <p class="mb-1"><strong>Address</strong></p>
                             <p class="mb-0">
@@ -762,6 +766,15 @@
                     <div class="col-md-6">
                         <label class="form-label small fw-medium">City</label>
                         <input class="form-control form-control-sm" formControlName="city" />
+                    </div>
+                    <div class="col-md-6" *ngIf="showLanguageField">
+                        <label class="form-label small fw-medium">Language (Lan 2)</label>
+                        <select class="form-select form-select-sm" formControlName="languageSubjectId">
+                            <option value="">Select Language</option>
+                            <option *ngFor="let lang of languageOptions" [value]="lang._id">
+                                {{ lang.subjectName }}
+                            </option>
+                        </select>
                     </div>
                 </form>
             </div>
