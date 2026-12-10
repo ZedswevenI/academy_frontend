@@ -1,0 +1,842 @@
+<div class="edp-editor-wrapper">
+  <!-- Top Action Bar (hidden on print) -->
+  <div class="edp-topbar d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 no-print">
+    <div class="d-flex align-items-center gap-2">
+      <button class="btn btn-sm btn-outline-secondary" (click)="goBack()">
+        <i class="fa-solid fa-arrow-left me-1"></i> Back
+      </button>
+      <input
+        type="text"
+        class="form-control form-control-sm fw-bold"
+        style="width: 260px;"
+        [(ngModel)]="docTitle"
+        (ngModelChange)="scheduleAutoSave()"
+        placeholder="Document Title"
+      />
+      <span *ngIf="version" class="badge bg-primary-subtle text-primary">v{{ version }}</span>
+      <span *ngIf="backupStatus" class="badge bg-success-subtle text-success">
+        <i class="fa-solid fa-shield-halved me-1"></i>
+        {{ backupStatus.s3Key ? 'Encrypted · Local + S3' : 'Encrypted · Local Mirror' }}
+      </span>
+      <span
+        *ngIf="autoSaveStatus !== 'idle'"
+        class="badge"
+        [ngClass]="{
+          'bg-warning-subtle text-dark': autoSaveStatus === 'local' || autoSaveStatus === 'offline',
+          'bg-info-subtle text-info': autoSaveStatus === 'syncing',
+          'bg-success-subtle text-success': autoSaveStatus === 'synced'
+        }"
+      >
+        <i class="fa-solid me-1" [ngClass]="autoSaveStatus === 'offline' ? 'fa-wifi' : 'fa-cloud-arrow-up'"></i>
+        {{
+          autoSaveStatus === 'offline'
+            ? 'Offline · Saved locally'
+            : autoSaveStatus === 'local'
+            ? 'Draft saved locally'
+            : autoSaveStatus === 'syncing'
+            ? 'Syncing...'
+            : 'Auto-saved'
+        }}
+        <span *ngIf="lastAutoSavedAt"> ({{ lastAutoSavedAt | date:'shortTime' }})</span>
+      </span>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <button class="btn btn-sm btn-outline-secondary" (click)="showPagesSidebar = !showPagesSidebar" title="Toggle Pages Sidebar">
+        <i class="fa-solid fa-table-columns me-1"></i> Pages ({{ pagesList.length }})
+      </button>
+      <div *ngIf="category !== 'front_page'" class="d-flex align-items-center gap-1">
+        <span class="small text-muted fw-medium">Front Page:</span>
+        <select
+          class="form-select form-select-sm"
+          style="width: 170px;"
+          [ngModel]="selectedFrontPageId"
+          (ngModelChange)="onFrontPageChange($event)"
+        >
+          <option value="">None</option>
+          <option *ngFor="let fp of frontPagesList" [value]="fp.nodeId">{{ fp.name }}</option>
+        </select>
+      </div>
+      <label class="btn btn-sm btn-outline-secondary mb-0" title="Import .docx / .html / .txt into editor">
+        <i class="fa-solid fa-file-import me-1"></i> Import
+        <input type="file" hidden accept=".docx,.html,.htm,.txt" (change)="onImportIntoEditor($event)" />
+      </label>
+      <button *ngIf="nodeId" class="btn btn-sm btn-outline-secondary" (click)="showAuditModal = true">
+        <i class="fa-solid fa-list-check me-1"></i> Audit
+      </button>
+      <button class="btn btn-sm btn-outline-primary" (click)="exportDocx()">
+        <i class="fa-solid fa-file-word me-1"></i> Word
+      </button>
+      <button class="btn btn-sm btn-outline-danger" (click)="printOrSavePdf()">
+        <i class="fa-solid fa-file-pdf me-1"></i> Print / PDF
+      </button>
+      <button class="btn btn-sm btn-success px-3" [disabled]="saving" (click)="saveDocument()">
+        <span *ngIf="saving" class="spinner-border spinner-border-sm me-1"></span>
+        <i *ngIf="!saving" class="fa-solid fa-floppy-disk me-1"></i>
+        {{ saving ? 'Saving...' : 'Save' }}
+      </button>
+    </div>
+  </div>
+
+  <!-- Version Conflict Banner (Zero Data Loss) -->
+  <div
+    *ngIf="conflictMessage"
+    class="alert alert-danger d-flex justify-content-between align-items-center py-2 px-3 mb-2 no-print"
+  >
+    <div class="small">
+      <i class="fa-solid fa-triangle-exclamation me-1"></i>
+      <strong>Edit Conflict:</strong> {{ conflictMessage }} Your edits are safely preserved locally.
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-sm btn-danger fw-semibold" (click)="saveDocument(true)">Save as New Copy</button>
+      <button class="btn btn-sm btn-outline-dark" (click)="reloadLatestFromServer()">Reload Latest</button>
+    </div>
+  </div>
+
+  <!-- Offline Draft Recovery Banner -->
+  <div
+    *ngIf="pendingOfflineDraft"
+    class="alert alert-warning d-flex justify-content-between align-items-center py-2 px-3 mb-2 no-print"
+  >
+    <div class="small">
+      <i class="fa-solid fa-clock-rotate-left me-1"></i>
+      <strong>Paused offline work found</strong> from {{ pendingOfflineDraft.savedAt | date:'medium' }}.
+      Would you like to restore it?
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-sm btn-warning fw-semibold" (click)="restoreOfflineDraft()">Restore Draft</button>
+      <button class="btn btn-sm btn-outline-secondary" (click)="discardOfflineDraft()">Discard</button>
+    </div>
+  </div>
+
+  <!-- Word-Style Home Ribbon Toolbar (hidden on print) -->
+  <div class="edp-toolbar card shadow-sm mb-2 no-print">
+    <div class="card-body py-2 px-2 d-flex flex-wrap align-items-center gap-1">
+      <!-- Clipboard -->
+      <button class="btn btn-sm btn-light" title="Paste" (click)="pasteFromClipboard()"><i class="fa-regular fa-paste"></i> Paste</button>
+      <button class="btn btn-sm btn-light" title="Cut (Ctrl+X)" (click)="exec('cut')"><i class="fa-solid fa-scissors"></i></button>
+      <button class="btn btn-sm btn-light" title="Copy (Ctrl+C)" (click)="exec('copy')"><i class="fa-regular fa-copy"></i></button>
+      <button
+        class="btn btn-sm"
+        [ngClass]="formatPainterActive ? 'btn-warning' : 'btn-light'"
+        title="Format Painter (select source text, click Format Painter, then select target text)"
+        (click)="toggleFormatPainter()"
+      >
+        <i class="fa-solid fa-paintbrush"></i>
+      </button>
+
+      <div class="vr mx-1"></div>
+
+      <!-- Searchable Word-Style Font Picker & Size -->
+      <div class="position-relative">
+        <button
+          type="button"
+          class="btn btn-sm btn-white border bg-white d-flex align-items-center justify-content-between gap-2"
+          style="min-width: 155px;"
+          (click)="showFontMenu = !showFontMenu"
+        >
+          <span class="text-truncate" [style.font-family]="selectedFontName">{{ selectedFontName }}</span>
+          <i class="fa-solid fa-chevron-down small text-muted"></i>
+        </button>
+        <div
+          *ngIf="showFontMenu"
+          class="card shadow position-absolute bg-white p-2"
+          style="z-index: 1060; width: 255px; max-height: 360px; overflow-y: auto; top: 100%; left: 0;"
+        >
+          <input
+            type="text"
+            class="form-control form-control-sm mb-2"
+            [(ngModel)]="fontSearch"
+            placeholder="Search font name..."
+          />
+          <div *ngIf="!fontSearch" class="mb-2">
+            <div class="small fw-semibold text-muted px-1 mb-1">Recently Used</div>
+            <button
+              *ngFor="let f of recentFonts"
+              type="button"
+              class="btn btn-sm btn-light w-100 text-start py-1 px-2"
+              [style.font-family]="f"
+              (click)="onFontNameChange(f)"
+            >
+              {{ f }}
+            </button>
+          </div>
+          <div *ngIf="!fontSearch" class="mb-2">
+            <div class="small fw-semibold text-muted px-1 mb-1">Theme Fonts</div>
+            <button
+              *ngFor="let f of themeFonts"
+              type="button"
+              class="btn btn-sm btn-light w-100 text-start py-1 px-2"
+              [style.font-family]="f"
+              (click)="onFontNameChange(f)"
+            >
+              {{ f }}
+            </button>
+          </div>
+          <div>
+            <div class="small fw-semibold text-muted px-1 mb-1">All Fonts ({{ filteredAllFonts.length }})</div>
+            <button
+              *ngFor="let f of filteredAllFonts"
+              type="button"
+              class="btn btn-sm btn-light w-100 text-start py-1 px-2"
+              [style.font-family]="f"
+              (click)="onFontNameChange(f)"
+            >
+              {{ f }}
+            </button>
+          </div>
+        </div>
+      </div>
+      <select class="form-select form-select-sm w-auto" title="Font Size" (change)="onFontSizePt($any($event.target).value)">
+        <option value="11">11</option>
+        <option value="8">8</option>
+        <option value="9">9</option>
+        <option value="10">10</option>
+        <option value="12">12</option>
+        <option value="14">14</option>
+        <option value="16">16</option>
+        <option value="18">18</option>
+        <option value="20">20</option>
+        <option value="24">24</option>
+        <option value="28">28</option>
+        <option value="36">36</option>
+      </select>
+      <button class="btn btn-sm btn-light fw-bold" title="Increase Font Size" (click)="stepFontSize(1)">A<sup>+</sup></button>
+      <button class="btn btn-sm btn-light fw-bold" title="Decrease Font Size" (click)="stepFontSize(-1)">A<sup>-</sup></button>
+
+      <div class="position-relative">
+        <button class="btn btn-sm btn-light" title="Change Case" (click)="showCaseMenu = !showCaseMenu">Aa</button>
+        <div *ngIf="showCaseMenu" class="card shadow position-absolute p-1 bg-white" style="z-index: 1050; min-width: 140px; top: 100%; left: 0;">
+          <button class="btn btn-sm btn-light text-start" (click)="changeTextCase('sentence')">Sentence case</button>
+          <button class="btn btn-sm btn-light text-start" (click)="changeTextCase('lower')">lowercase</button>
+          <button class="btn btn-sm btn-light text-start" (click)="changeTextCase('upper')">UPPERCASE</button>
+          <button class="btn btn-sm btn-light text-start" (click)="changeTextCase('title')">Title Case</button>
+        </div>
+      </div>
+
+      <button class="btn btn-sm btn-light" title="Clear All Formatting" (click)="exec('removeFormat')"><i class="fa-solid fa-eraser"></i></button>
+
+      <div class="vr mx-1"></div>
+
+      <!-- Undo/Redo & Basic Font Styling -->
+      <button class="btn btn-sm btn-light" title="Undo (Ctrl+Z)" (click)="exec('undo')"><i class="fa-solid fa-rotate-left"></i></button>
+      <button class="btn btn-sm btn-light" title="Redo (Ctrl+Y)" (click)="exec('redo')"><i class="fa-solid fa-rotate-right"></i></button>
+      <button class="btn btn-sm btn-light" title="Bold (Ctrl+B)" (click)="exec('bold')"><i class="fa-solid fa-bold"></i></button>
+      <button class="btn btn-sm btn-light" title="Italic (Ctrl+I)" (click)="exec('italic')"><i class="fa-solid fa-italic"></i></button>
+      <button class="btn btn-sm btn-light" title="Underline (Ctrl+U)" (click)="exec('underline')"><i class="fa-solid fa-underline"></i></button>
+      <button class="btn btn-sm btn-light" title="Strikethrough" (click)="exec('strikethrough')"><i class="fa-solid fa-strikethrough"></i></button>
+      <button class="btn btn-sm btn-light" title="Subscript" (click)="exec('subscript')"><i class="fa-solid fa-subscript"></i></button>
+      <button class="btn btn-sm btn-light" title="Superscript" (click)="exec('superscript')"><i class="fa-solid fa-superscript"></i></button>
+
+      <input type="color" class="form-control form-control-color form-control-sm" title="Font Color" (change)="onColorChange('foreColor', $event)" />
+      <input type="color" class="form-control form-control-color form-control-sm" value="#ffff00" title="Text Highlight Color" (change)="onColorChange('hiliteColor', $event)" />
+
+      <div class="vr mx-1"></div>
+
+      <!-- Paragraph -->
+      <button class="btn btn-sm btn-light" title="Bullets" (click)="exec('insertUnorderedList')"><i class="fa-solid fa-list-ul"></i></button>
+      <button class="btn btn-sm btn-light" title="Numbering" (click)="exec('insertOrderedList')"><i class="fa-solid fa-list-ol"></i></button>
+      <button class="btn btn-sm btn-light" title="Decrease Indent (Shift+Tab)" (click)="exec('outdent')"><i class="fa-solid fa-outdent"></i></button>
+      <button class="btn btn-sm btn-light" title="Increase Indent (Tab)" (click)="exec('indent')"><i class="fa-solid fa-indent"></i></button>
+      <button class="btn btn-sm btn-light" title="Sort Selected Lines A-Z" (click)="sortSelectedLines()"><i class="fa-solid fa-arrow-down-a-z"></i></button>
+      <button
+        class="btn btn-sm"
+        [ngClass]="showParagraphMarks ? 'btn-secondary' : 'btn-light'"
+        title="Show/Hide Paragraph Marks"
+        (click)="showParagraphMarks = !showParagraphMarks"
+      >
+        ¶
+      </button>
+
+      <button class="btn btn-sm btn-light" title="Align Left" (click)="exec('justifyLeft')"><i class="fa-solid fa-align-left"></i></button>
+      <button class="btn btn-sm btn-light" title="Align Center" (click)="exec('justifyCenter')"><i class="fa-solid fa-align-center"></i></button>
+      <button class="btn btn-sm btn-light" title="Align Right" (click)="exec('justifyRight')"><i class="fa-solid fa-align-right"></i></button>
+      <button class="btn btn-sm btn-light" title="Justify" (click)="exec('justifyFull')"><i class="fa-solid fa-align-justify"></i></button>
+      <select class="form-select form-select-sm w-auto" title="Line and Paragraph Spacing" (change)="onLineSpacingChange($any($event.target).value)">
+        <option value="">Spacing</option>
+        <option value="1.0">1.0</option>
+        <option value="1.15">1.15</option>
+        <option value="1.5">1.5</option>
+        <option value="2.0">2.0</option>
+      </select>
+      <input type="color" class="form-control form-control-color form-control-sm" value="#f1f5f9" title="Paragraph Shading" (change)="applyParagraphShading($event)" />
+      <button class="btn btn-sm btn-light" title="Toggle Paragraph Border" (click)="toggleParagraphBorder()"><i class="fa-regular fa-square"></i></button>
+
+      <div class="vr mx-1"></div>
+
+      <!-- Quick Styles Pills (Normal / Heading 1 / Heading 2) -->
+      <div class="btn-group btn-group-sm" role="group" title="Styles">
+        <button type="button" class="btn" [ngClass]="activeStyleTag === 'P' ? 'btn-primary' : 'btn-outline-secondary'" (click)="onHeadingChange('P')">Normal</button>
+        <button type="button" class="btn" [ngClass]="activeStyleTag === 'H1' ? 'btn-primary' : 'btn-outline-secondary'" (click)="onHeadingChange('H1')">Heading 1</button>
+        <button type="button" class="btn" [ngClass]="activeStyleTag === 'H2' ? 'btn-primary' : 'btn-outline-secondary'" (click)="onHeadingChange('H2')">H2</button>
+      </div>
+
+      <div class="vr mx-1"></div>
+
+      <!-- Insert & Editing -->
+      <button class="btn btn-sm btn-light" title="Insert Table" (click)="openTableModal()"><i class="fa-solid fa-table"></i> Table</button>
+      <button
+        class="btn btn-sm"
+        [ngClass]="editingHeaderFooter ? 'btn-primary' : 'btn-light'"
+        title="Edit Header & Footer (or double-click top/bottom of page)"
+        (click)="editingHeaderFooter = !editingHeaderFooter"
+      >
+        <i class="fa-solid fa-pager"></i> Header / Footer
+      </button>
+      <button class="btn btn-sm btn-light" title="Insert Horizontal Line" (click)="insertHorizontalRule()"><i class="fa-solid fa-minus"></i></button>
+      <button class="btn btn-sm btn-light" title="Insert Page Break" (click)="insertPageBreak()"><i class="fa-solid fa-file-circle-plus"></i> Page Break</button>
+      <label class="btn btn-sm btn-light mb-0" title="Insert Image">
+        <i class="fa-regular fa-image"></i> Image
+        <input type="file" hidden accept="image/*" (change)="onImageFileSelected($event)" />
+      </label>
+
+      <div class="position-relative">
+        <button class="btn btn-sm btn-light" title="Insert Symbol" (click)="showSymbolPicker = !showSymbolPicker">Ω</button>
+        <div *ngIf="showSymbolPicker" class="card shadow position-absolute p-2 bg-white" style="z-index: 1050; width: 230px; top: 100%; left: 0;">
+          <div class="d-flex flex-wrap gap-1">
+            <button *ngFor="let sym of specialSymbols" type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" (click)="insertSymbol(sym)">{{ sym }}</button>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn btn-sm btn-light" title="Find & Replace" (click)="showFindReplace = !showFindReplace"><i class="fa-solid fa-magnifying-glass"></i> Find</button>
+      <button class="btn btn-sm btn-light" title="Select All (Ctrl+A)" (click)="selectAllContent()"><i class="fa-solid fa-object-group"></i> Select</button>
+
+      <div class="vr mx-1"></div>
+
+      <!-- MathType & ChemDraw -->
+      <button class="btn btn-sm btn-outline-primary fw-semibold" (click)="openMathModal()"><i class="fa-solid fa-square-root-variable me-1"></i> MathType / LaTeX</button>
+      <button class="btn btn-sm btn-outline-success fw-semibold" (click)="openChemModal()"><i class="fa-solid fa-flask me-1"></i> ChemDraw</button>
+
+      <div class="ms-auto d-flex align-items-center gap-2">
+        <span class="small text-muted">{{ wordCount }} words · {{ charCount }} chars</span>
+        <div class="form-check form-switch mb-0 small">
+          <input class="form-check-input" type="checkbox" id="wmSwitch" [(ngModel)]="showWatermark" />
+          <label class="form-check-label" for="wmSwitch">Watermark</label>
+        </div>
+        <input *ngIf="showWatermark" type="text" class="form-control form-control-sm" style="width: 135px;" [(ngModel)]="watermarkText" placeholder="Watermark" />
+      </div>
+    </div>
+
+    <!-- Find & Replace Bar -->
+    <div *ngIf="showFindReplace" class="border-top bg-light px-3 py-2 d-flex flex-wrap align-items-center gap-2">
+      <input type="text" class="form-control form-control-sm" style="width: 180px;" [(ngModel)]="findText" placeholder="Find text..." />
+      <input type="text" class="form-control form-control-sm" style="width: 180px;" [(ngModel)]="replaceText" placeholder="Replace with..." />
+      <button class="btn btn-sm btn-primary" (click)="findAndReplaceAll()">Replace All</button>
+      <button class="btn btn-sm btn-outline-secondary" (click)="showFindReplace = false">Close</button>
+    </div>
+
+    <!-- WPS-Style Header & Footer Ribbon Bar -->
+    <div *ngIf="editingHeaderFooter" class="border-top bg-primary-subtle px-3 py-2">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <span class="fw-bold small text-primary">
+          <i class="fa-solid fa-pager me-1"></i> Header &amp; Footer Tools
+        </span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="form-check form-check-inline mb-0 small">
+            <input class="form-check-input" type="checkbox" id="hfDiffFirst" [(ngModel)]="hfDifferentFirstPage" (ngModelChange)="syncHeaderFooter()" />
+            <label class="form-check-label" for="hfDiffFirst">Different First Page</label>
+          </div>
+          <div class="d-flex align-items-center gap-1 small">
+            <span>Header Size:</span>
+            <select class="form-select form-select-sm w-auto py-0" [(ngModel)]="headerFontSize" (ngModelChange)="syncHeaderFooter()">
+              <option [ngValue]="9">9 pt</option>
+              <option [ngValue]="10">10 pt</option>
+              <option [ngValue]="11">11 pt</option>
+              <option [ngValue]="12">12 pt</option>
+              <option [ngValue]="14">14 pt</option>
+              <option [ngValue]="16">16 pt</option>
+              <option [ngValue]="18">18 pt</option>
+              <option [ngValue]="20">20 pt</option>
+              <option [ngValue]="24">24 pt</option>
+            </select>
+          </div>
+          <div class="d-flex align-items-center gap-1 small">
+            <span>Footer Size:</span>
+            <select class="form-select form-select-sm w-auto py-0" [(ngModel)]="footerFontSize" (ngModelChange)="syncHeaderFooter()">
+              <option [ngValue]="9">9 pt</option>
+              <option [ngValue]="10">10 pt</option>
+              <option [ngValue]="11">11 pt</option>
+              <option [ngValue]="12">12 pt</option>
+              <option [ngValue]="14">14 pt</option>
+              <option [ngValue]="16">16 pt</option>
+              <option [ngValue]="18">18 pt</option>
+              <option [ngValue]="20">20 pt</option>
+            </select>
+          </div>
+          <button class="btn btn-xs btn-outline-primary bg-white py-0 px-2 small" (click)="insertHfField('footer', 'center', 'Page {page} of {pages}')">
+            + Page Number
+          </button>
+          <button class="btn btn-xs btn-outline-primary bg-white py-0 px-2 small" (click)="insertHfField('header', 'right', '{date}')">
+            + Date
+          </button>
+          <button class="btn btn-xs btn-outline-primary bg-white py-0 px-2 small" (click)="insertHfField('header', 'left', '{title}')">
+            + Title
+          </button>
+          <button class="btn btn-sm btn-danger py-0 px-2" (click)="editingHeaderFooter = false">
+            Close Header &amp; Footer
+          </button>
+        </div>
+      </div>
+      <div class="row g-2">
+        <div class="col-md-4">
+          <input type="text" class="form-control form-control-sm" [(ngModel)]="headerData.left" (ngModelChange)="syncHeaderFooter()" placeholder="Header Left" />
+        </div>
+        <div class="col-md-4">
+          <input type="text" class="form-control form-control-sm" [(ngModel)]="headerData.center" (ngModelChange)="syncHeaderFooter()" placeholder="Header Center" />
+        </div>
+        <div class="col-md-4">
+          <input type="text" class="form-control form-control-sm" [(ngModel)]="headerData.right" (ngModelChange)="syncHeaderFooter()" placeholder="Header Right" />
+        </div>
+        <div class="col-md-4">
+          <input type="text" class="form-control form-control-sm" [(ngModel)]="footerData.left" (ngModelChange)="syncHeaderFooter()" placeholder="Footer Left" />
+        </div>
+        <div class="col-md-4">
+          <input type="text" class="form-control form-control-sm" [(ngModel)]="footerData.center" (ngModelChange)="syncHeaderFooter()" placeholder="Footer Center (e.g. Page {page} of {pages})" />
+        </div>
+        <div class="col-md-4">
+          <input type="text" class="form-control form-control-sm" [(ngModel)]="footerData.right" (ngModelChange)="syncHeaderFooter()" placeholder="Footer Right" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace: Left Pages Sidebar + Printable Document Canvas -->
+  <div class="edp-workspace d-flex gap-3">
+    <!-- Left Pages Sidebar -->
+    <aside *ngIf="showPagesSidebar" class="edp-pages-sidebar card shadow-sm no-print">
+      <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold small">Pages ({{ pagesList.length }})</span>
+        <button class="btn btn-xs btn-link p-0 text-decoration-none small" (click)="refreshPagesList()" title="Refresh">
+          <i class="fa-solid fa-rotate"></i>
+        </button>
+      </div>
+      <div class="card-body p-2 overflow-auto">
+        <div
+          *ngIf="selectedFrontPageId && selectedFrontPageHtml"
+          class="edp-page-thumb p-2 mb-2 rounded border border-info bg-info-subtle"
+          (click)="scrollToPage({ pageNo: 0, scrollY: 0 })"
+        >
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="badge bg-info text-dark">Front Page</span>
+          </div>
+          <div class="small text-muted text-truncate">Attached Cover</div>
+        </div>
+        <div
+          *ngFor="let pg of pagesList"
+          class="edp-page-thumb p-2 mb-2 rounded border"
+          [ngClass]="{ 'active-page': activePageNo === pg.pageNo }"
+          (click)="scrollToPage(pg)"
+        >
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="badge bg-primary-subtle text-primary">Page {{ pg.pageNo }}</span>
+            <button
+              *ngIf="pagesList.length > 1"
+              type="button"
+              class="btn btn-xs btn-link text-danger p-0"
+              title="Delete Page {{ pg.pageNo }}"
+              (click)="openDeletePageModal(pg, $event)"
+            >
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </div>
+          <div class="small text-muted text-truncate">{{ pg.snippet }}</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Printable Document Canvas -->
+    <div #canvasScrollContainer class="edp-canvas-scroll flex-grow-1">
+      <div
+        *ngIf="selectedFrontPageId && selectedFrontPageHtml"
+        class="edp-page-sheet shadow-sm mx-auto mb-3 position-relative border-info"
+      >
+        <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom no-print">
+          <span class="badge bg-info text-dark">Attached Front Page (Read-only Preview)</span>
+          <button class="btn btn-xs btn-link p-0 small" (click)="showFrontPagePreview = !showFrontPagePreview">
+            {{ showFrontPagePreview ? 'Collapse' : 'Expand' }}
+          </button>
+        </div>
+        <div *ngIf="showFrontPagePreview" [innerHTML]="selectedFrontPageSafeHtml"></div>
+      </div>
+      <div
+        class="edp-page-sheet shadow-sm mx-auto position-relative"
+        [style.min-height.px]="pagesList.length * 1050"
+      >
+        <ng-container *ngIf="showWatermark && watermarkText">
+          <div
+            *ngFor="let pg of pagesList"
+            class="edp-watermark"
+            [style.top.px]="(pg.pageNo - 1) * 1050 + 512"
+          >
+            {{ watermarkText }}
+          </div>
+        </ng-container>
+        <div class="edp-margin-corner tl no-print"></div>
+        <div class="edp-margin-corner tr no-print"></div>
+        <ng-container *ngFor="let pg of pagesList">
+          <div
+            *ngIf="!(hfDifferentFirstPage && pg.pageNo === 1)"
+            class="edp-page-header"
+            [ngClass]="{ 'hf-editing': editingHeaderFooter, 'hf-has-text': hasHeaderContent }"
+            [style.top.px]="(pg.pageNo - 1) * 1050 + 12"
+            [style.font-size.pt]="headerFontSize"
+            (dblclick)="editingHeaderFooter = !editingHeaderFooter"
+            title="Double-click to edit Header directly on page"
+          >
+            <span *ngIf="editingHeaderFooter" class="edp-hf-tag no-print">Header</span>
+            <ng-container *ngIf="editingHeaderFooter; else readOnlyHeader">
+              <input
+                type="text"
+                class="edp-hf-inline-input text-start"
+                [style.font-size.pt]="headerFontSize"
+                [(ngModel)]="headerData.left"
+                (ngModelChange)="syncHeaderFooter()"
+                placeholder="Header Left..."
+              />
+              <input
+                type="text"
+                class="edp-hf-inline-input text-center"
+                [style.font-size.pt]="headerFontSize"
+                [(ngModel)]="headerData.center"
+                (ngModelChange)="syncHeaderFooter()"
+                placeholder="Header Center..."
+              />
+              <input
+                type="text"
+                class="edp-hf-inline-input text-end"
+                [style.font-size.pt]="headerFontSize"
+                [(ngModel)]="headerData.right"
+                (ngModelChange)="syncHeaderFooter()"
+                placeholder="Header Right..."
+              />
+            </ng-container>
+            <ng-template #readOnlyHeader>
+              <span>{{ resolveHfTokens(headerData.left, pg.pageNo) }}</span>
+              <span>{{ resolveHfTokens(headerData.center, pg.pageNo) }}</span>
+              <span>{{ resolveHfTokens(headerData.right, pg.pageNo) }}</span>
+            </ng-template>
+          </div>
+          <div
+            *ngIf="!(hfDifferentFirstPage && pg.pageNo === 1)"
+            class="edp-page-footer"
+            [ngClass]="{ 'hf-editing': editingHeaderFooter, 'hf-has-text': hasFooterContent }"
+            [style.top.px]="(pg.pageNo - 1) * 1050 + 994"
+            [style.font-size.pt]="footerFontSize"
+            (dblclick)="editingHeaderFooter = !editingHeaderFooter"
+            title="Double-click to edit Footer directly on page"
+          >
+            <span *ngIf="editingHeaderFooter" class="edp-hf-tag no-print">Footer</span>
+            <ng-container *ngIf="editingHeaderFooter; else readOnlyFooter">
+              <input
+                type="text"
+                class="edp-hf-inline-input text-start"
+                [style.font-size.pt]="footerFontSize"
+                [(ngModel)]="footerData.left"
+                (ngModelChange)="syncHeaderFooter()"
+                placeholder="Footer Left..."
+              />
+              <input
+                type="text"
+                class="edp-hf-inline-input text-center"
+                [style.font-size.pt]="footerFontSize"
+                [(ngModel)]="footerData.center"
+                (ngModelChange)="syncHeaderFooter()"
+                placeholder="Footer Center..."
+              />
+              <input
+                type="text"
+                class="edp-hf-inline-input text-end"
+                [style.font-size.pt]="footerFontSize"
+                [(ngModel)]="footerData.right"
+                (ngModelChange)="syncHeaderFooter()"
+                placeholder="Footer Right..."
+              />
+            </ng-container>
+            <ng-template #readOnlyFooter>
+              <span>{{ resolveHfTokens(footerData.left, pg.pageNo) }}</span>
+              <span>{{ resolveHfTokens(footerData.center, pg.pageNo) }}</span>
+              <span>{{ resolveHfTokens(footerData.right, pg.pageNo) }}</span>
+            </ng-template>
+          </div>
+        </ng-container>
+        <div
+          *ngFor="let pg of pagesList"
+          class="edp-page-indicator no-print"
+          [style.top.px]="(pg.pageNo - 1) * 1050 + 8"
+        >
+          Page {{ pg.pageNo }}
+        </div>
+        <div
+          #editorArea
+          class="edp-editor-content"
+          [ngClass]="{ 'show-p-marks': showParagraphMarks }"
+          contenteditable="true"
+          (input)="onEditorInput()"
+          (keydown)="onEditorKeyDown($event)"
+          (mouseup)="onEditorMouseUp()"
+          (paste)="onPaste($event)"
+        ></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MathType / MathLive + LaTeX Modal -->
+<div class="modal fade show d-block" *ngIf="showMathModal" style="background: rgba(0,0,0,0.45); z-index: 1055;">
+  <div class="modal-dialog modal-xl mt-2">
+    <div class="modal-content">
+      <div class="modal-header py-2 bg-light">
+        <h6 class="modal-title fw-bold">
+          <i class="fa-solid fa-square-root-variable text-primary me-2"></i>MathType Equation Editor
+        </h6>
+        <button type="button" class="btn-close" (click)="closeMathModal()"></button>
+      </div>
+      <div class="modal-body p-2">
+        <!-- Row 1: MathType Symbol & Template Palette -->
+        <div class="border rounded bg-light p-2 mb-2">
+          <div class="d-flex flex-wrap gap-1 mb-2">
+            <button
+              *ngFor="let t of mathTopTemplates"
+              type="button"
+              class="btn btn-sm btn-white border bg-white px-2 py-0"
+              [title]="t.title"
+              (click)="applyLatexSnippet(t.latex)"
+            >
+              {{ t.label }}
+            </button>
+          </div>
+
+          <!-- Row 2: Category Tabs (Algebra | Derivs | Statistics | Matrices | Sets | Trig | Geometry | Chem) -->
+          <ul class="nav nav-tabs nav-tabs-sm mb-2">
+            <li class="nav-item" *ngFor="let tab of mathTabNames">
+              <a
+                class="nav-link py-1 px-2 small"
+                href="javascript:void(0)"
+                [ngClass]="{ 'active fw-bold': activeMathTab === tab }"
+                (click)="activeMathTab = tab"
+              >
+                {{ tab }}
+              </a>
+            </li>
+          </ul>
+          <div class="d-flex flex-wrap gap-1 bg-white p-2 border rounded" style="min-height: 54px;">
+            <button
+              *ngFor="let item of mathTabItems[activeMathTab]"
+              type="button"
+              class="btn btn-sm btn-outline-secondary bg-white text-dark px-2 py-1"
+              [title]="item.latex"
+              (click)="applyLatexSnippet(item.latex)"
+              [innerHTML]="item.previewHtml"
+            ></button>
+          </div>
+        </div>
+
+        <label class="form-label small fw-semibold mb-1">Equation Workspace (Visual MathLive Editor)</label>
+        <math-field
+          #mathFieldEl
+          class="form-control mb-2"
+          style="font-size: 1.35rem; min-height: 64px;"
+          (input)="onMathFieldInput($event)"
+        ></math-field>
+
+        <div class="row g-2">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">LaTeX Source</label>
+            <textarea
+              class="form-control form-control-sm font-monospace"
+              rows="2"
+              [ngModel]="mathLatexInput"
+              (ngModelChange)="onLatexTextareaChange($event)"
+            ></textarea>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">KaTeX Preview</label>
+            <div class="border rounded p-2 bg-light text-center" style="min-height: 54px;" [innerHTML]="mathPreviewHtml"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-secondary" (click)="closeMathModal()">Cancel</button>
+        <button class="btn btn-sm btn-primary" (click)="insertMathIntoEditor()">Insert Equation</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ChemDraw (Kekule) Modal -->
+<div class="modal fade show d-block" *ngIf="showChemModal" style="background: rgba(0,0,0,0.45); z-index: 1055;">
+  <div class="modal-dialog modal-xl mt-2" style="max-width: 94vw;">
+    <div class="modal-content">
+      <div class="modal-header py-2 bg-light">
+        <h6 class="modal-title fw-bold">
+          <i class="fa-solid fa-flask text-success me-2"></i>Chemical Structure Editor (ChemDraw Mode)
+        </h6>
+        <button type="button" class="btn-close" (click)="showChemModal = false"></button>
+      </div>
+      <div class="modal-body p-2">
+        <!-- Quick Ring / Template Bar + SMILES Loader -->
+        <div class="d-flex flex-wrap align-items-center gap-1 mb-2 p-2 bg-light border rounded">
+          <span class="small fw-semibold text-muted me-1">Quick Rings &amp; Groups:</span>
+          <button
+            *ngFor="let c of chemQuickTemplates"
+            type="button"
+            class="btn btn-xs btn-outline-secondary bg-white text-dark py-0 px-2 small"
+            (click)="loadChemTemplate(c.key)"
+          >
+            {{ c.label }}
+          </button>
+          <div class="ms-auto d-flex align-items-center gap-1">
+            <input
+              type="text"
+              class="form-control form-control-sm"
+              style="width: 180px;"
+              [(ngModel)]="chemSmilesInput"
+              placeholder="Enter SMILES (e.g. c1ccccc1)"
+              (keyup.enter)="loadChemTemplate(chemSmilesInput)"
+            />
+            <button type="button" class="btn btn-sm btn-outline-primary" (click)="loadChemTemplate(chemSmilesInput)">Load</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" (click)="clearChemCanvas()">Clear</button>
+          </div>
+        </div>
+        <div class="d-flex gap-2">
+          <!-- 2-Column ChemDraw Ultra Style Left Tool Palette -->
+          <div class="border rounded bg-light p-1" style="width: 78px; flex-shrink: 0; height: 525px; overflow-y: auto;">
+            <div class="row g-1">
+              <div class="col-6" *ngFor="let t of chemLeftTools">
+                <button
+                  type="button"
+                  class="btn btn-xs border w-100 p-1 text-center"
+                  [ngClass]="activeChemToolLabel === t.label ? 'btn-primary text-white' : 'btn-white bg-white'"
+                  style="font-size: 13px; line-height: 1.2;"
+                  [title]="t.label"
+                  (click)="onChemLeftToolClick(t)"
+                >
+                  {{ t.symbol }}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div #chemComposerHost style="flex: 1 1 auto; height: 525px; border: 1px solid #dee2e6;"></div>
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-secondary" (click)="showChemModal = false">Cancel</button>
+        <button class="btn btn-sm btn-success" (click)="insertChemIntoEditor()">Insert Structure</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Header & Footer Modal -->
+<div class="modal fade show d-block" *ngIf="showHeaderFooterModal" style="background: rgba(0,0,0,0.45); z-index: 1060;">
+  <div class="modal-dialog modal-md modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title fw-bold">
+          <i class="fa-solid fa-pager text-primary me-2"></i>Page Header &amp; Footer
+        </h6>
+        <button type="button" class="btn-close" (click)="showHeaderFooterModal = false"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Header Text (appears at top of every page)</label>
+          <input
+            type="text"
+            class="form-control form-control-sm"
+            [(ngModel)]="headerText"
+            (ngModelChange)="scheduleAutoSave()"
+            placeholder="e.g. XII-Magnum – PHASE 5 – NEET-I (PCB) | 29/06/2026"
+          />
+        </div>
+        <div>
+          <label class="form-label small fw-semibold">Footer Text (appears at bottom of every page)</label>
+          <input
+            type="text"
+            class="form-control form-control-sm"
+            [(ngModel)]="footerText"
+            (ngModelChange)="scheduleAutoSave()"
+            placeholder="e.g. ZEDSEVEN I Private Limited | Confidential"
+          />
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-primary" (click)="showHeaderFooterModal = false">Done</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Insert Table Modal -->
+<div class="modal fade show d-block" tabindex="-1" *ngIf="showTableModal" style="background: rgba(0,0,0,0.45);">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title fw-bold">Insert Table</h6>
+        <button type="button" class="btn-close" (click)="showTableModal = false"></button>
+      </div>
+      <div class="modal-body row g-2">
+        <div class="col-6">
+          <label class="form-label small">Rows</label>
+          <input type="number" class="form-control form-control-sm" [(ngModel)]="tableRows" min="1" max="20" />
+        </div>
+        <div class="col-6">
+          <label class="form-label small">Columns</label>
+          <input type="number" class="form-control form-control-sm" [(ngModel)]="tableCols" min="1" max="10" />
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-secondary" (click)="showTableModal = false">Cancel</button>
+        <button class="btn btn-sm btn-primary" (click)="insertTable()">Insert</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Page Warning Modal -->
+<div class="modal fade show d-block" *ngIf="showDeletePageModal" style="background: rgba(0,0,0,0.45); z-index: 1060;">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2 bg-danger-subtle">
+        <h6 class="modal-title fw-bold text-danger">
+          <i class="fa-solid fa-triangle-exclamation me-1"></i> Delete Page {{ pageToDelete?.pageNo }}?
+        </h6>
+        <button type="button" class="btn-close" (click)="showDeletePageModal = false"></button>
+      </div>
+      <div class="modal-body small">
+        Are you sure you want to delete <strong>Page {{ pageToDelete?.pageNo }}</strong>? All content on this page will be removed from the editor.
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-secondary" (click)="showDeletePageModal = false">Cancel</button>
+        <button class="btn btn-sm btn-danger" (click)="confirmDeletePage()">Delete Page</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Audit Log Modal -->
+<div class="modal fade show d-block" tabindex="-1" *ngIf="showAuditModal" style="background: rgba(0,0,0,0.45);">
+  <div class="modal-dialog modal-md modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title fw-bold">Security Audit Log</h6>
+        <button type="button" class="btn-close" (click)="showAuditModal = false"></button>
+      </div>
+      <div class="modal-body p-0" style="max-height: 360px; overflow-y: auto;">
+        <table class="table table-sm mb-0">
+          <thead class="table-light">
+            <tr><th>Action</th><th>User</th><th>Time</th><th>Detail</th></tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let a of auditLogs">
+              <td><span class="badge bg-secondary">{{ a.action }}</span></td>
+              <td class="small">{{ a.userName || a.userId }}</td>
+              <td class="small">{{ a.timestamp | date:'short' }}</td>
+              <td class="small">{{ a.detail }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

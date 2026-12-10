@@ -127,6 +127,14 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
   'exam:addQuestion': ['orgSubject:list', 'orgTopic:list', 'orgSubTopic:list'],
   'exam:create': ['examContent:list', 'orgSubject:list'],
   'exam:edit': ['examContent:list', 'orgSubject:list'],
+
+  // ---------------- EDP ----------------
+  'edp:view': ['edp:list'],
+  'edp:create': ['edp:list'],
+  'edp:edit': ['edp:list', 'edp:view'],
+  'edp:delete': ['edp:list'],
+  'edp:export': ['edp:list', 'edp:view'],
+  'edp:audit': ['edp:list', 'edp:view'],
 };
 
 /** Resolves the full transitive closure of dependencies for a set of checked keys. */

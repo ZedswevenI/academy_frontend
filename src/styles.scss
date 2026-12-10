@@ -15,6 +15,10 @@
 //   display: block;
 // }
 
+:root {
+  --keyboard-zindex: 2050;
+}
+
 //add button
 .btn-newbutton {
   background-color: var(--btn-bg, #1d90ff) !important;

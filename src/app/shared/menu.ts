@@ -259,6 +259,36 @@ export const MENU_ITEMS: MenuItem[] = [
     ]
   },
   {
+    label: 'EDP',
+    icon: 'fa-solid fa-folder-tree',
+    children: [
+      {
+        label: 'Question paper',
+        icon: 'fa-solid fa-file-lines',
+        route: '/app/edp/question-paper',
+        permission: 'edp:list'
+      },
+      {
+        label: 'Assignment',
+        icon: 'fa-solid fa-file-pen',
+        route: '/app/edp/assignment',
+        permission: 'edp:list'
+      },
+      {
+        label: 'Books',
+        icon: 'fa-solid fa-book',
+        route: '/app/edp/books',
+        permission: 'edp:list'
+      },
+      {
+        label: 'Front Page',
+        icon: 'fa-solid fa-file-invoice',
+        route: '/app/edp/front-page',
+        permission: 'edp:list'
+      }
+    ]
+  },
+  {
     label: 'School Exams',
     icon: 'fa-solid fa-chalkboard-user',
     route: '/app/org-master/school/exams',

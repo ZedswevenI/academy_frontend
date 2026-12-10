@@ -1,0 +1,171 @@
+<div class="edp-fm-container">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <h4 class="mb-0 fw-bold">
+        <i class="fa-solid fa-shield-halved text-primary me-2"></i>EDP — {{ categoryLabel }}
+      </h4>
+      <small class="text-muted">AES-256 encrypted storage with automatic local &amp; S3 backup</small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <button class="btn btn-outline-secondary btn-sm" (click)="openNewFolder()">
+        <i class="fa-solid fa-folder-plus me-1"></i> New Folder
+      </button>
+      <label class="btn btn-outline-primary btn-sm mb-0">
+        <i class="fa-solid fa-file-import me-1"></i> Import (.docx / .html / .txt)
+        <input type="file" hidden accept=".docx,.html,.htm,.txt" (change)="onImportFile($event)" />
+      </label>
+      <button class="btn btn-primary btn-sm" (click)="goCreateDocument()">
+        <i class="fa-solid fa-plus me-1"></i> Create {{ categoryLabel }}
+      </button>
+    </div>
+  </div>
+
+  <!-- Breadcrumbs & Search -->
+  <div class="card shadow-sm mb-3">
+    <div class="card-body py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <nav aria-label="breadcrumb">
+        <ol class="breadcrumb mb-0">
+          <li class="breadcrumb-item">
+            <a href="javascript:void(0)" (click)="navigateToCrumb(null)">
+              <i class="fa-solid fa-house me-1"></i>{{ categoryLabel }}
+            </a>
+          </li>
+          <li class="breadcrumb-item" *ngFor="let c of breadcrumbs; let last = last" [ngClass]="{ active: last }">
+            <a *ngIf="!last" href="javascript:void(0)" (click)="navigateToCrumb(c.nodeId)">{{ c.name }}</a>
+            <span *ngIf="last">{{ c.name }}</span>
+          </li>
+        </ol>
+      </nav>
+      <div class="input-group input-group-sm" style="max-width: 280px;">
+        <input
+          type="text"
+          class="form-control"
+          placeholder="Search files or folders..."
+          [(ngModel)]="searchQuery"
+          (keyup.enter)="loadNodes()"
+        />
+        <button class="btn btn-outline-secondary" (click)="loadNodes()">
+          <i class="fa-solid fa-magnifying-glass"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- File Manager Table -->
+  <div class="card shadow-sm">
+    <div class="card-body p-0">
+      <div *ngIf="loading" class="text-center py-5 text-muted">
+        <span class="spinner-border spinner-border-sm me-2"></span>Loading...
+      </div>
+      <div *ngIf="!loading && !nodes.length" class="text-center py-5 text-muted">
+        <i class="fa-regular fa-folder-open fa-2x mb-2 d-block"></i>
+        This folder is empty. Create a folder (e.g., <strong>Class 9</strong>) or create a new document.
+      </div>
+      <div class="table-responsive" *ngIf="!loading && nodes.length">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Name</th>
+              <th style="width: 110px;">Type</th>
+              <th style="width: 90px;">Version</th>
+              <th style="width: 150px;">Backup</th>
+              <th style="width: 170px;">Last Updated</th>
+              <th class="text-end" style="width: 190px;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let n of nodes" class="cursor-pointer" (click)="openNode(n)">
+              <td class="fw-medium">
+                <i
+                  class="me-2"
+                  [ngClass]="n.type === 'folder' ? 'fa-solid fa-folder text-warning' : 'fa-solid fa-file-lines text-primary'"
+                ></i>
+                {{ n.name }}
+              </td>
+              <td>
+                <span class="badge" [ngClass]="n.type === 'folder' ? 'bg-warning-subtle text-dark' : 'bg-primary-subtle text-primary'">
+                  {{ n.type === 'folder' ? 'Folder' : 'Document' }}
+                </span>
+              </td>
+              <td>{{ n.type === 'document' ? ('v' + (n.version || 1)) : '-' }}</td>
+              <td>
+                <span *ngIf="n.type === 'document'" class="small text-success">
+                  <i class="fa-solid fa-lock me-1"></i>
+                  {{ n.backupStatus?.s3Key ? 'Local + S3' : (n.backupStatus?.localPath ? 'Local Mirror' : 'DB Encrypted') }}
+                </span>
+                <span *ngIf="n.type === 'folder'" class="text-muted small">-</span>
+              </td>
+              <td class="small text-muted">{{ n.updatedAt | date:'medium' }}</td>
+              <td class="text-end">
+                <button
+                  *ngIf="n.type === 'document'"
+                  class="btn btn-sm btn-outline-secondary me-1"
+                  title="Download Encrypted Offline Backup (.enc.json)"
+                  (click)="downloadEncryptedBackup(n, $event)"
+                >
+                  <i class="fa-solid fa-download"></i>
+                </button>
+                <button class="btn btn-sm btn-outline-primary me-1" title="Rename" (click)="openRename(n, $event)">
+                  <i class="fa-solid fa-pen"></i>
+                </button>
+                <button class="btn btn-sm btn-outline-danger" title="Delete" (click)="deleteNode(n, $event)">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- New Folder Modal -->
+<div class="modal fade show d-block" tabindex="-1" *ngIf="showNewFolderModal" style="background: rgba(0,0,0,0.45);">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title fw-bold">Create New Folder</h6>
+        <button type="button" class="btn-close" (click)="showNewFolderModal = false"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label small">Folder Name (e.g. Class 9, Physics, Phase 1)</label>
+        <input
+          type="text"
+          class="form-control form-control-sm"
+          [(ngModel)]="newFolderName"
+          (keyup.enter)="createFolder()"
+          autofocus
+        />
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-secondary" (click)="showNewFolderModal = false">Cancel</button>
+        <button class="btn btn-sm btn-primary" (click)="createFolder()">Create</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Rename Modal -->
+<div class="modal fade show d-block" tabindex="-1" *ngIf="showRenameModal" style="background: rgba(0,0,0,0.45);">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title fw-bold">Rename</h6>
+        <button type="button" class="btn-close" (click)="showRenameModal = false"></button>
+      </div>
+      <div class="modal-body">
+        <input
+          type="text"
+          class="form-control form-control-sm"
+          [(ngModel)]="renameValue"
+          (keyup.enter)="confirmRename()"
+        />
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-secondary" (click)="showRenameModal = false">Cancel</button>
+        <button class="btn btn-sm btn-primary" (click)="confirmRename()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>

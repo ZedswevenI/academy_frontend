@@ -319,7 +319,8 @@ const routes: Routes = [
   },
   // Was completely unguarded (no RoleGuard, no data.permission) — now
   // requires 'invigilation:list'.
-  { path: 'invigilation', canActivate: [PermissionGuard], data: { permission: 'invigilation:list' }, loadChildren: () => import('../pages/invigilation/invigilation.module').then(m => m.InvigilationModule) }
+  { path: 'invigilation', canActivate: [PermissionGuard], data: { permission: 'invigilation:list' }, loadChildren: () => import('../pages/invigilation/invigilation.module').then(m => m.InvigilationModule) },
+  { path: 'edp', canActivate: [PermissionGuard], data: { permission: 'edp:list' }, loadChildren: () => import('../pages/edp/edp.module').then(m => m.EdpModule) }
 ];
 
 @NgModule({
