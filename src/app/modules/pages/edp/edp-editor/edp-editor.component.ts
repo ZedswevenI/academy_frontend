@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
@@ -19,7 +19,7 @@ declare const Kekule: any;
   templateUrl: './edp-editor.component.html',
   styleUrls: ['./edp-editor.component.scss'],
 })
-export class EdpEditorComponent implements OnInit, OnDestroy {
+export class EdpEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('editorArea') editorArea!: ElementRef<HTMLDivElement>;
   @ViewChild('mathFieldEl') mathFieldEl?: ElementRef<any>;
   @ViewChild('chemComposerHost') chemComposerHost?: ElementRef<HTMLDivElement>;
@@ -28,6 +28,13 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
   category: 'question_paper' | 'assignment' | 'books' | 'front_page' = 'question_paper';
   parentId: string | null = null;
   nodeId = '';
+
+  // Folder selection / Move to Folder
+  foldersList: Array<{ nodeId: string; name: string; parentId: string | null; path: string }> = [];
+  showMoveFolderModal = false;
+  selectedFolderParentId = '';
+  movingFolder = false;
+  newInlineFolderName = '';
 
   // Front Page selection (for Question paper, Assignment, Books)
   frontPagesList: Array<{ nodeId: string; name: string }> = [];
@@ -59,8 +66,12 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
   headerFontSize = 11;
   footerFontSize = 11;
 
-  // Left Pages Sidebar
+  // Left Pages Sidebar & Page Zoom & Ruler
   showPagesSidebar = true;
+  pageZoomMode: string = 'fit';
+  effectiveZoom = 0.75;
+  showRuler = true;
+  rulerUnit: 'cm' | 'in' = 'cm';
   pagesList: Array<{ pageNo: number; snippet: string; scrollY: number }> = [{ pageNo: 1, snippet: 'Page 1', scrollY: 0 }];
   activePageNo = 1;
   @ViewChild('canvasScrollContainer') canvasScrollContainer?: ElementRef<HTMLDivElement>;
@@ -79,9 +90,13 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
 
   // Saved selection range before opening modals
   private savedRange: Range | null = null;
+  private savedScrollTop = 0;
 
   // Modals
   showMathModal = false;
+  mathInputMode: 'math' | 'text' = 'math';
+  mathFontStyle: 'math' | 'bold' | 'roman' | 'sans' | 'mono' = 'math';
+  mathFontSize = 12;
   mathLatexInput = '\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}';
   mathPreviewHtml: SafeHtml = '';
   activeMathTab: 'Algebra' | 'Derivs' | 'Statistics' | 'Matrices' | 'Sets' | 'Trig' | 'Geometry' | 'Chem' = 'Derivs';
@@ -108,6 +123,8 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     { label: 'x⃗', latex: '\\vec{#?}', title: 'Vector' },
     { label: 'x̂', latex: '\\hat{#?}', title: 'Hat' },
     { label: 'ẋ', latex: '\\dot{#?}', title: 'Dot' },
+    { label: 'x̃', latex: '\\tilde{#?}', title: 'Single Wave / Tilde' },
+    { label: '∼', latex: '\\sim', title: 'Wave / Similar (∼)' },
     { label: '±', latex: '\\pm', title: 'Plus-Minus' },
     { label: '≠', latex: '\\neq', title: 'Not Equal' },
     { label: '≤', latex: '\\leq', title: 'Less or Equal' },
@@ -118,6 +135,10 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     { label: '∂', latex: '\\partial', title: 'Partial' },
     { label: '∇', latex: '\\nabla', title: 'Nabla / Del' },
     { label: '→', latex: '\\rightarrow', title: 'Right Arrow' },
+    { label: '→ᵃ', latex: '\\xrightarrow{#?}', title: 'Arrow with text above' },
+    { label: '→_b', latex: '\\xrightarrow[#?]{}', title: 'Arrow with text below' },
+    { label: '→ᵃ_b', latex: '\\xrightarrow[#?]{#?}', title: 'Arrow with text above & below' },
+    { label: '⇌ᵃ_b', latex: '\\xrightleftharpoons[#?]{#?}', title: 'Equilibrium arrow above & below' },
     { label: '⇔', latex: '\\Leftrightarrow', title: 'If and only if' },
     { label: 'α', latex: '\\alpha', title: 'Alpha' },
     { label: 'β', latex: '\\beta', title: 'Beta' },
@@ -127,6 +148,8 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     { label: 'σ', latex: '\\sigma', title: 'Sigma' },
     { label: 'Δ', latex: '\\Delta', title: 'Delta' },
     { label: 'Ω', latex: '\\Omega', title: 'Omega' },
+    { label: 'Å', latex: '\\mathring{A}', title: 'Angstrom (Å)' },
+    { label: 'x̊', latex: '\\mathring{#?}', title: 'Ring above' },
     { label: 'ε₀', latex: '\\varepsilon_0', title: 'Epsilon naught' },
   ];
 
@@ -187,6 +210,8 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
       '\\cos\\theta',
       '\\tan\\theta',
       '\\sin^2\\theta + \\cos^2\\theta = 1',
+      'y = A \\sin(\\omega t - kx)',
+      'v = f \\lambda',
       '\\sin^{-1}(x)',
       '\\csc\\theta',
       '\\sec\\theta',
@@ -207,9 +232,14 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
       '\\text{H}_2\\text{O}',
       '\\rightleftharpoons',
       '\\xrightarrow{\\Delta}',
+      '\\xrightarrow[\\text{below}]{}',
       '\\xrightarrow[\\text{H}_2\\text{O}]{\\text{NaOH}}',
+      '\\xrightleftharpoons[\\text{below}]{\\text{above}}',
+      '\\xleftarrow[\\text{below}]{\\text{above}}',
+      '\\xleftrightarrow[\\text{below}]{\\text{above}}',
       '{}^{235}_{92}\\text{U}',
       '\\Delta H^\\circ',
+      '\\mathring{A}',
       'K_c',
       '\\text{pH} = -\\log[\\text{H}^+]',
     ],
@@ -217,6 +247,14 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
 
   showChemModal = false;
   chemSmilesInput = '';
+  chemLabelInput = '';
+  chemArrowAbove = '';
+  chemArrowBelow = '';
+  chemArrowType: 'right' | 'eq' | 'res' | 'left' = 'right';
+  showChemArrowPopup = false;
+  chemScriptMode: 'normal' | 'sub' | 'sup' = 'normal';
+  chemFontFamily = 'Arial';
+  chemFontSize = 11;
   private chemComposer: any = null;
   private chemKekuleLib: any = null;
 
@@ -241,7 +279,7 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
 
   activeChemToolLabel = 'Single Bond';
 
-  chemLeftTools: Array<{ label: string; symbol: string; actionClass?: string; fallbackRing?: string }> = [
+  chemLeftTools: Array<{ label: string; symbol: string; actionClass?: string; fallbackRing?: string; openArrowPopup?: boolean }> = [
     { label: 'Lasso Select', symbol: '⌖', actionClass: 'ActionComposerSetManipulateControllerLasso' },
     { label: 'Marquee Select', symbol: '⬚', actionClass: 'ActionComposerSetManipulateControllerMarquee' },
     { label: 'Eraser', symbol: '⌫', actionClass: 'ActionComposerSetEraserController' },
@@ -256,6 +294,7 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     { label: 'Charge (-)', symbol: '⊖', actionClass: 'ActionComposerSetNodeElectronicBiasControllerNegative' },
     { label: 'Lone Pair', symbol: '••', actionClass: 'ActionComposerSetAttachedMarkerIaControllerLonePair' },
     { label: 'Reaction Arrow', symbol: '→', actionClass: 'ActionComposerSetRepositoryPathTriangleArrowLineController' },
+    { label: 'Arrow + Text (Above/Below)', symbol: '→ᵃ_b', openArrowPopup: true },
     { label: 'Reversible Arrow', symbol: '⇌', actionClass: 'ActionComposerSetRepositoryPathDiTriangleArrowLineController' },
     { label: 'Electron Arrow', symbol: '↷', actionClass: 'ActionComposerSetRepositoryBondFormingElectronPushingArrowController' },
     { label: 'Cyclopropane', symbol: '△', actionClass: 'ActionComposerSetRepositoryRing3Controller' },
@@ -279,6 +318,11 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
   findText = '';
   replaceText = '';
   showSymbolPicker = false;
+  showShapesMenu = false;
+  shapeStrokeColor = '#1e293b';
+  shapeFillColor = '#e0f2fe';
+  shapeNoFill = true;
+  shapeSize: 'sm' | 'md' | 'lg' = 'md';
   showCaseMenu = false;
   showFontMenu = false;
   fontSearch = '';
@@ -376,6 +420,7 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     if (this.category !== 'front_page') {
       this.loadFrontPagesList();
     }
+    this.loadFoldersList();
 
     if (this.nodeId) {
       this.loadDocument();
@@ -389,6 +434,82 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
         this.autoSyncToServer();
       }
     }, 20000);
+  }
+
+  ngAfterViewInit(): void {
+    setTimeout(() => this.recomputeZoom(), 50);
+  }
+
+  @HostListener('window:resize')
+  onWindowResize(): void {
+    this.recomputeZoom();
+  }
+
+  setPageZoomMode(mode: string): void {
+    this.pageZoomMode = mode;
+    this.recomputeZoom();
+  }
+
+  stepZoom(delta: number): void {
+    const next = Math.max(0.4, Math.min(1.5, Number((this.effectiveZoom + delta).toFixed(2))));
+    this.effectiveZoom = next;
+    this.pageZoomMode = String(next);
+  }
+
+  get isPresetZoom(): boolean {
+    return ['fit', '0.5', '0.65', '0.75', '0.9', '1', '1.15', '1.25'].includes(this.pageZoomMode);
+  }
+
+  togglePagesSidebar(): void {
+    this.showPagesSidebar = !this.showPagesSidebar;
+    setTimeout(() => this.recomputeZoom(), 30);
+  }
+
+  recomputeZoom(): void {
+    if (this.pageZoomMode !== 'fit') {
+      this.effectiveZoom = Number(this.pageZoomMode) || 1;
+      return;
+    }
+    const container = this.canvasScrollContainer?.nativeElement;
+    if (!container) return;
+    const availH = Math.max(300, container.clientHeight - 28);
+    const availW = Math.max(300, container.clientWidth - 28);
+    const fitH = availH / 1054;
+    const fitW = availW / 824;
+    this.effectiveZoom = Math.max(0.42, Math.min(1, Number(Math.min(fitH, fitW).toFixed(3))));
+  }
+
+  get rulerTicks(): Array<{ posPx: number; label: string; major: boolean; mid: boolean }> {
+    const ticks: Array<{ posPx: number; label: string; major: boolean; mid: boolean }> = [];
+    const marginPx = 52;
+    const printableWidth = 820 - marginPx * 2; // 716px
+    if (this.rulerUnit === 'in') {
+      const quarterIn = 24; // 96px per inch
+      const maxSteps = Math.floor(printableWidth / quarterIn);
+      for (let i = 0; i <= maxSteps; i++) {
+        const major = i % 4 === 0;
+        const mid = !major && i % 2 === 0;
+        ticks.push({
+          posPx: marginPx + i * quarterIn,
+          label: major ? String(i / 4) : '',
+          major,
+          mid,
+        });
+      }
+    } else {
+      const halfCm = 18.8976; // 37.795px per cm at 96dpi
+      const maxSteps = Math.floor(printableWidth / halfCm);
+      for (let i = 0; i <= maxSteps; i++) {
+        const major = i % 2 === 0;
+        ticks.push({
+          posPx: marginPx + i * halfCm,
+          label: major ? String(i / 2) : '',
+          major,
+          mid: !major,
+        });
+      }
+    }
+    return ticks;
   }
 
   ngOnDestroy(): void {
@@ -505,6 +626,7 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
         setTimeout(() => {
           if (this.editorArea?.nativeElement) {
             this.editorArea.nativeElement.innerHTML = res.data.contentHtml || '';
+            this.hydrateMathNodes();
             this.refreshPagesList();
             this.checkLocalDraft(res.data.updatedAt ? new Date(res.data.updatedAt).getTime() : null);
           }
@@ -690,6 +812,7 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
 
   /* ── Selection Helpers ── */
   private saveSelection(): void {
+    this.savedScrollTop = this.canvasScrollContainer?.nativeElement?.scrollTop ?? 0;
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0) {
       this.savedRange = sel.getRangeAt(0).cloneRange();
@@ -699,24 +822,36 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
   private restoreSelection(): void {
     const el = this.editorArea?.nativeElement;
     if (!el) return;
-    el.focus();
+    el.focus({ preventScroll: true });
     if (this.savedRange) {
       const sel = window.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(this.savedRange);
     }
+    const scroller = this.canvasScrollContainer?.nativeElement;
+    if (scroller) {
+      scroller.scrollTop = this.savedScrollTop;
+    }
   }
 
   private insertHtmlAtCursor(html: string): void {
     this.restoreSelection();
+    const scroller = this.canvasScrollContainer?.nativeElement;
+    const keepTop = scroller ? this.savedScrollTop : 0;
     document.execCommand('insertHTML', false, html);
+    if (scroller) {
+      scroller.scrollTop = keepTop;
+      requestAnimationFrame(() => {
+        scroller.scrollTop = keepTop;
+      });
+    }
     this.scheduleAutoSave();
     this.refreshPagesList();
   }
 
   /* ── Rich Text Commands ── */
   exec(cmd: string, value?: string): void {
-    this.editorArea?.nativeElement?.focus();
+    this.editorArea?.nativeElement?.focus({ preventScroll: true });
     document.execCommand(cmd, false, value);
     this.scheduleAutoSave();
   }
@@ -934,9 +1069,24 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
           }
         }
       } else if (!event.shiftKey) {
-        document.execCommand('insertHTML', false, '&nbsp;&nbsp;&nbsp;&nbsp;');
+        if (sel && !sel.isCollapsed && sel.toString().includes('\n')) {
+          document.execCommand('indent', false);
+        } else {
+          document.execCommand('insertText', false, '\t');
+        }
       } else {
-        document.execCommand('outdent', false);
+        const anchor = sel?.anchorNode;
+        const offset = sel?.anchorOffset ?? 0;
+        if (anchor && anchor.nodeType === Node.TEXT_NODE && offset > 0 && anchor.textContent?.charAt(offset - 1) === '\t') {
+          const r = document.createRange();
+          r.setStart(anchor, offset - 1);
+          r.setEnd(anchor, offset);
+          sel?.removeAllRanges();
+          sel?.addRange(r);
+          document.execCommand('delete', false);
+        } else {
+          document.execCommand('outdent', false);
+        }
       }
       this.scheduleAutoSave();
     }
@@ -945,6 +1095,115 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
   insertSymbol(sym: string): void {
     this.showSymbolPicker = false;
     this.insertHtmlAtCursor(sym);
+  }
+
+  insertShape(shape: string): void {
+    this.showShapesMenu = false;
+    const stroke = this.shapeStrokeColor || '#1e293b';
+    const fill = this.shapeNoFill ? 'none' : (this.shapeFillColor || '#e0f2fe');
+    const sizePx = this.shapeSize === 'sm' ? 80 : this.shapeSize === 'lg' ? 200 : 130;
+
+    if (shape === 'textbox') {
+      const bg = this.shapeNoFill ? '#ffffff' : fill;
+      this.insertHtmlAtCursor(
+        `<div class="edp-textbox" style="display:inline-block; min-width:${sizePx}px; padding:8px 12px; border:1.5px solid ${stroke}; background:${bg}; border-radius:4px; margin:4px 6px; vertical-align:middle;">Text here</div>&nbsp;`
+      );
+      return;
+    }
+
+    const markerId = `arr_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    let w = sizePx;
+    let h = sizePx;
+    let vb = '0 0 100 100';
+    let body = '';
+
+    switch (shape) {
+      case 'line':
+        h = Math.round(sizePx * 0.25);
+        vb = '0 0 100 25';
+        body = `<line x1="4" y1="12.5" x2="96" y2="12.5" stroke="${stroke}" stroke-width="3"/>`;
+        break;
+      case 'dashed-line':
+        h = Math.round(sizePx * 0.25);
+        vb = '0 0 100 25';
+        body = `<line x1="4" y1="12.5" x2="96" y2="12.5" stroke="${stroke}" stroke-width="3" stroke-dasharray="7 5"/>`;
+        break;
+      case 'arrow':
+        h = Math.round(sizePx * 0.3);
+        vb = '0 0 100 30';
+        body = `<defs><marker id="${markerId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="${stroke}"/></marker></defs><line x1="4" y1="15" x2="90" y2="15" stroke="${stroke}" stroke-width="3" marker-end="url(#${markerId})"/>`;
+        break;
+      case 'double-arrow':
+        h = Math.round(sizePx * 0.3);
+        vb = '0 0 100 30';
+        body = `<defs><marker id="${markerId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 Z" fill="${stroke}"/></marker></defs><line x1="10" y1="15" x2="90" y2="15" stroke="${stroke}" stroke-width="3" marker-start="url(#${markerId})" marker-end="url(#${markerId})"/>`;
+        break;
+      case 'up-arrow':
+        w = Math.round(sizePx * 0.45);
+        vb = '0 0 45 100';
+        body = `<defs><marker id="${markerId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="${stroke}"/></marker></defs><line x1="22.5" y1="94" x2="22.5" y2="10" stroke="${stroke}" stroke-width="3" marker-end="url(#${markerId})"/>`;
+        break;
+      case 'down-arrow':
+        w = Math.round(sizePx * 0.45);
+        vb = '0 0 45 100';
+        body = `<defs><marker id="${markerId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="${stroke}"/></marker></defs><line x1="22.5" y1="6" x2="22.5" y2="90" stroke="${stroke}" stroke-width="3" marker-end="url(#${markerId})"/>`;
+        break;
+      case 'curved-arrow':
+        h = Math.round(sizePx * 0.55);
+        vb = '0 0 100 55';
+        body = `<defs><marker id="${markerId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="${stroke}"/></marker></defs><path d="M8,44 Q50,4 88,36" fill="none" stroke="${stroke}" stroke-width="3" marker-end="url(#${markerId})"/>`;
+        break;
+      case 'rect':
+        h = Math.round(sizePx * 0.65);
+        vb = '0 0 120 78';
+        body = `<rect x="4" y="4" width="112" height="70" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>`;
+        break;
+      case 'round-rect':
+        h = Math.round(sizePx * 0.65);
+        vb = '0 0 120 78';
+        body = `<rect x="4" y="4" width="112" height="70" rx="14" ry="14" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>`;
+        break;
+      case 'circle':
+        body = `<circle cx="50" cy="50" r="44" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>`;
+        break;
+      case 'triangle':
+        body = `<polygon points="50,6 94,92 6,92" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>`;
+        break;
+      case 'right-triangle':
+        body = `<polygon points="8,8 8,92 92,92" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>`;
+        break;
+      case 'diamond':
+        body = `<polygon points="50,5 95,50 50,95 5,50" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>`;
+        break;
+      case 'pentagon':
+        body = `<polygon points="50,6 94,38 77,92 23,92 6,38" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>`;
+        break;
+      case 'hexagon':
+        body = `<polygon points="50,6 90,28 90,72 50,94 10,72 10,28" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>`;
+        break;
+      case 'star':
+        body = `<polygon points="50,5 63,36 96,38 70,59 79,92 50,74 21,92 30,59 4,38 37,36" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>`;
+        break;
+      case 'callout':
+        h = Math.round(sizePx * 0.8);
+        vb = '0 0 100 80';
+        body = `<path d="M8,6 H92 A4,4 0 0 1 96,10 V54 A4,4 0 0 1 92,58 H38 L20,74 L24,58 H8 A4,4 0 0 1 4,54 V10 A4,4 0 0 1 8,6 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>`;
+        break;
+      case 'cube':
+        body = `<polygon points="10,28 68,28 68,88 10,88" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/><polygon points="10,28 30,10 88,10 68,28" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/><polygon points="68,28 88,10 88,70 68,88" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>`;
+        break;
+      case 'cylinder':
+        body = `<path d="M16,22 V78 A34,12 0 0 0 84,78 V22" fill="${fill}" stroke="${stroke}" stroke-width="2.4"/><ellipse cx="50" cy="22" rx="34" ry="12" fill="${fill}" stroke="${stroke}" stroke-width="2.4"/>`;
+        break;
+      case 'axes':
+        body = `<defs><marker id="${markerId}" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="${stroke}"/></marker></defs><line x1="12" y1="50" x2="92" y2="50" stroke="${stroke}" stroke-width="2" marker-end="url(#${markerId})"/><line x1="50" y1="90" x2="50" y2="10" stroke="${stroke}" stroke-width="2" marker-end="url(#${markerId})"/><text x="86" y="43" font-size="11" fill="${stroke}" font-family="serif" font-style="italic">x</text><text x="56" y="16" font-size="11" fill="${stroke}" font-family="serif" font-style="italic">y</text><text x="41" y="61" font-size="10" fill="${stroke}" font-family="serif">O</text>`;
+        break;
+      default:
+        body = `<rect x="4" y="4" width="92" height="92" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>`;
+    }
+
+    const html = `<span class="edp-shape-inline" contenteditable="false" style="display:inline-block; vertical-align:middle; margin:4px 6px;"><svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${vb}">${body}</svg></span>&nbsp;`;
+    this.insertHtmlAtCursor(html);
   }
 
   insertHorizontalRule(): void {
@@ -1083,6 +1342,19 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     this.updateMathPreview();
   }
 
+  setMathInputMode(mode: 'math' | 'text'): void {
+    this.mathInputMode = mode;
+    const mf = this.mathFieldEl?.nativeElement;
+    if (mf) {
+      mf.focus();
+      if (typeof mf.executeCommand === 'function') {
+        mf.executeCommand(['switchMode', mode]);
+      } else {
+        mf.mode = mode;
+      }
+    }
+  }
+
   applyLatexSnippet(latex: string): void {
     const mf = this.mathFieldEl?.nativeElement;
     if (mf && typeof mf.insert === 'function') {
@@ -1096,9 +1368,19 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     this.updateMathPreview();
   }
 
+  private styledLatex(latex: string): string {
+    const raw = (latex || '').trim();
+    if (!raw) return raw;
+    if (this.mathFontStyle === 'bold') return `\\mathbf{${raw}}`;
+    if (this.mathFontStyle === 'roman') return `\\mathrm{${raw}}`;
+    if (this.mathFontStyle === 'sans') return `\\mathsf{${raw}}`;
+    if (this.mathFontStyle === 'mono') return `\\mathtt{${raw}}`;
+    return raw;
+  }
+
   updateMathPreview(): void {
     try {
-      const html = katex.renderToString(this.mathLatexInput || '', {
+      const html = katex.renderToString(this.styledLatex(this.mathLatexInput), {
         throwOnError: false,
         displayMode: false,
       });
@@ -1124,15 +1406,16 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
   }
 
   insertMathIntoEditor(): void {
-    if (!this.mathLatexInput.trim()) return;
+    const finalLatex = this.styledLatex(this.mathLatexInput);
+    if (!finalLatex) return;
     let rendered = '';
     try {
-      rendered = katex.renderToString(this.mathLatexInput, { throwOnError: false, displayMode: false });
+      rendered = katex.renderToString(finalLatex, { throwOnError: false, displayMode: false });
     } catch {
-      rendered = this.mathLatexInput;
+      rendered = finalLatex;
     }
-    const escaped = this.mathLatexInput.replace(/"/g, '&quot;');
-    const spanHtml = `<span class="edp-math-inline" contenteditable="false" data-latex="${escaped}" style="display:inline-block; padding:0 3px;">${rendered}</span>&nbsp;`;
+    const escaped = finalLatex.replace(/"/g, '&quot;');
+    const spanHtml = `<span class="edp-math-inline" contenteditable="false" data-latex="${escaped}" style="display:inline-block; padding:0 3px; font-size:${this.mathFontSize}pt;">${rendered}</span>&nbsp;`;
     this.closeMathModal();
     this.insertHtmlAtCursor(spanHtml);
   }
@@ -1331,7 +1614,124 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     }
   }
 
-  onChemLeftToolClick(tool: { label: string; symbol: string; actionClass?: string; fallbackRing?: string }): void {
+  private toUnicodeSubSup(text: string, mode: 'sub' | 'sup'): string {
+    const subMap: Record<string, string> = {
+      '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+      '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+      'a': 'ₐ', 'e': 'ₑ', 'h': 'ₕ', 'i': 'ᵢ', 'j': 'ⱼ', 'k': 'ₖ', 'l': 'ₗ', 'm': 'ₘ',
+      'n': 'ₙ', 'o': 'ₒ', 'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'u': 'ᵤ', 'v': 'ᵥ', 'x': 'ₓ',
+    };
+    const supMap: Record<string, string> = {
+      '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+      '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
+      'a': 'ᵃ', 'b': 'ᵇ', 'c': 'ᶜ', 'd': 'ᵈ', 'e': 'ᵉ', 'f': 'ᶠ', 'g': 'ᵍ', 'h': 'ʰ',
+      'i': 'ⁱ', 'j': 'ʲ', 'k': 'ᵏ', 'l': 'ˡ', 'm': 'ᵐ', 'n': 'ⁿ', 'o': '°', 'p': 'ᵖ',
+      'r': 'ʳ', 's': 'ˢ', 't': 'ᵗ', 'u': 'ᵘ', 'v': 'ᵛ', 'w': 'ʷ', 'x': 'ˣ', 'y': 'ʸ', 'z': 'ᶻ',
+    };
+    const map = mode === 'sub' ? subMap : supMap;
+    return text.split('').map((ch) => map[ch] || map[ch.toLowerCase()] || ch).join('');
+  }
+
+  applyChemSubSup(mode: 'sub' | 'sup'): void {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      const start = active.selectionStart ?? 0;
+      const end = active.selectionEnd ?? 0;
+      if (end > start) {
+        const before = active.value.slice(0, start);
+        const selText = active.value.slice(start, end);
+        const after = active.value.slice(end);
+        const converted = this.toUnicodeSubSup(selText, mode);
+        active.value = before + converted + after;
+        active.setSelectionRange(start, start + converted.length);
+        active.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+    }
+
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString()) {
+      const converted = this.toUnicodeSubSup(sel.toString(), mode);
+      document.execCommand('insertText', false, converted);
+      return;
+    }
+
+    this.chemScriptMode = this.chemScriptMode === mode ? 'normal' : mode;
+  }
+
+  onChemLabelInputChange(val: string): void {
+    if (this.chemScriptMode !== 'normal' && val.length > this.chemLabelInput.length) {
+      const added = val.slice(this.chemLabelInput.length);
+      const converted = this.toUnicodeSubSup(added, this.chemScriptMode);
+      this.chemLabelInput = val.slice(0, this.chemLabelInput.length) + converted;
+    } else {
+      this.chemLabelInput = val;
+    }
+  }
+
+  async copyChemLabelAndActivateText(): Promise<void> {
+    const text = this.chemLabelInput.trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // ignore clipboard fallback
+    }
+    const textTool = this.chemLeftTools.find((t) => t.actionClass === 'ActionComposerSetTextBlockController');
+    if (textTool) this.onChemLeftToolClick(textTool);
+    this.alert.success(`"${text}" copied! Click on canvas and press Ctrl+V to place.`);
+  }
+
+  insertChemReactionArrow(): void {
+    const above = (this.chemArrowAbove || '').trim();
+    const below = (this.chemArrowBelow || '').trim();
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const maxLen = Math.max(above.length, below.length, 4);
+    const width = Math.max(72, Math.min(260, maxLen * 9 + 28));
+    const mid = Math.round(width / 2);
+    const font = this.chemFontFamily || 'Arial';
+    const fontPx = Math.round((Number(this.chemFontSize) || 11) * 1.15);
+    const markerId = `chem_arr_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
+    let arrowSvg = '';
+    if (this.chemArrowType === 'eq') {
+      arrowSvg =
+        `<path d="M4,25 H${width - 6} L${width - 14},20" fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<path d="M${width - 4},30 H6 L14,35" fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+    } else if (this.chemArrowType === 'res') {
+      arrowSvg =
+        `<defs><marker id="${markerId}" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0,0 L7,3.5 L0,7 Z" fill="#111"/></marker></defs>` +
+        `<line x1="10" y1="27" x2="${width - 10}" y2="27" stroke="#111" stroke-width="1.8" marker-start="url(#${markerId})" marker-end="url(#${markerId})"/>`;
+    } else if (this.chemArrowType === 'left') {
+      arrowSvg =
+        `<defs><marker id="${markerId}" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#111"/></marker></defs>` +
+        `<line x1="${width - 6}" y1="27" x2="10" y2="27" stroke="#111" stroke-width="1.8" marker-end="url(#${markerId})"/>`;
+    } else {
+      arrowSvg =
+        `<defs><marker id="${markerId}" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#111"/></marker></defs>` +
+        `<line x1="6" y1="27" x2="${width - 10}" y2="27" stroke="#111" stroke-width="1.8" marker-end="url(#${markerId})"/>`;
+    }
+
+    const aboveEl = above
+      ? `<text x="${mid}" y="18" text-anchor="middle" font-family="${font}" font-size="${fontPx}" fill="#111">${esc(above)}</text>`
+      : '';
+    const belowEl = below
+      ? `<text x="${mid}" y="48" text-anchor="middle" font-family="${font}" font-size="${fontPx}" fill="#111">${esc(below)}</text>`
+      : '';
+
+    const html = `<span class="edp-chem-arrow" contenteditable="false" style="display:inline-block; vertical-align:middle; margin:0 4px;"><svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="56" viewBox="0 0 ${width} 56">${aboveEl}${arrowSvg}${belowEl}</svg></span>&nbsp;`;
+    this.showChemArrowPopup = false;
+    this.showChemModal = false;
+    this.insertHtmlAtCursor(html);
+  }
+
+  onChemLeftToolClick(tool: { label: string; symbol: string; actionClass?: string; fallbackRing?: string; openArrowPopup?: boolean }): void {
+    if (tool.openArrowPopup) {
+      this.activeChemToolLabel = tool.label;
+      this.showChemArrowPopup = !this.showChemArrowPopup;
+      return;
+    }
+    this.showChemArrowPopup = false;
     if (!this.chemComposer) return;
     this.activeChemToolLabel = tool.label;
     if (tool.fallbackRing) {
@@ -1349,6 +1749,29 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     }
   }
 
+  applyChemFontSettings(targetWidget?: any): void {
+    const widget = targetWidget || this.chemComposer;
+    if (!widget) return;
+    try {
+      const cfg = widget.getRenderConfigs?.();
+      const tfc = cfg?.getTextFontConfigs?.();
+      if (tfc) {
+        if (typeof tfc.setAtomFontFamily === 'function') tfc.setAtomFontFamily(this.chemFontFamily);
+        if (typeof tfc.setLabelFontFamily === 'function') tfc.setLabelFontFamily(this.chemFontFamily);
+        if (typeof tfc.setTextFontFamily === 'function') tfc.setTextFontFamily(this.chemFontFamily);
+        const pxSize = Math.round(Number(this.chemFontSize) * 1.333);
+        if (typeof tfc.setAtomFontSize === 'function') tfc.setAtomFontSize(pxSize);
+        if (typeof tfc.setLabelFontSize === 'function') tfc.setLabelFontSize(pxSize);
+        if (typeof tfc.setTextFontSize === 'function') tfc.setTextFontSize(pxSize);
+      }
+      if (!targetWidget && typeof widget.repaint === 'function') {
+        widget.repaint();
+      }
+    } catch {
+      // ignore render config fallback
+    }
+  }
+
   async insertChemIntoEditor(): Promise<void> {
     if (!this.chemComposer) return;
     try {
@@ -1357,6 +1780,7 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
       const chemObj = this.chemComposer.getChemObj();
       const viewer = new KekuleLib.ChemWidget.Viewer(document.createElement('div'));
       viewer.setRenderType(KekuleLib.Render.RendererType.R2D);
+      this.applyChemFontSettings(viewer);
       viewer.setChemObj(chemObj);
       viewer.setAutofit(true);
       const dataUrl = viewer.exportToDataUri('image/png');
@@ -1489,6 +1913,98 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     await this.loadDocument();
   }
 
+  get currentFolderLabel(): string {
+    if (!this.parentId) return 'Root Folder';
+    const found = this.foldersList.find((f) => f.nodeId === this.parentId);
+    if (found) return found.path;
+    if (this.breadcrumbs.length) return this.breadcrumbs.map((b) => b.name).join(' / ');
+    return 'Folder';
+  }
+
+  async loadFoldersList(): Promise<void> {
+    try {
+      const res: any = await firstValueFrom(
+        this.commonApi.fetchData({ tenantId: this.tenantId, category: this.category }, 'edp', 'folders/list')
+      );
+      this.foldersList = res?.data?.folders || [];
+    } catch {
+      this.foldersList = [];
+    }
+  }
+
+  async openMoveFolderModal(): Promise<void> {
+    this.selectedFolderParentId = this.parentId || '';
+    this.newInlineFolderName = '';
+    this.showMoveFolderModal = true;
+    await this.loadFoldersList();
+  }
+
+  async createInlineFolder(): Promise<void> {
+    const name = this.newInlineFolderName.trim();
+    if (!name) return;
+    try {
+      const res: any = await firstValueFrom(
+        this.commonApi.fetchData(
+          {
+            tenantId: this.tenantId,
+            category: this.category,
+            parentId: this.selectedFolderParentId || null,
+            name,
+          },
+          'edp',
+          'folder/create'
+        )
+      );
+      if (res?.status && res.data?.nodeId) {
+        this.newInlineFolderName = '';
+        await this.loadFoldersList();
+        this.selectedFolderParentId = res.data.nodeId;
+        this.alert.success('Folder created.');
+      } else {
+        this.alert.error(res?.message || 'Could not create folder.');
+      }
+    } catch (err: any) {
+      this.alert.error(err?.error?.message || 'Could not create folder.');
+    }
+  }
+
+  async confirmMoveToFolder(): Promise<void> {
+    const targetParentId = this.selectedFolderParentId || null;
+    if (!this.nodeId) {
+      this.parentId = targetParentId;
+      this.showMoveFolderModal = false;
+      this.alert.success('Folder selected. File will be saved into this folder.');
+      return;
+    }
+    if (this.movingFolder) return;
+    this.movingFolder = true;
+    try {
+      const res: any = await firstValueFrom(
+        this.commonApi.fetchData(
+          {
+            tenantId: this.tenantId,
+            nodeId: this.nodeId,
+            targetParentId,
+          },
+          'edp',
+          'node/move'
+        )
+      );
+      if (res?.status) {
+        this.parentId = targetParentId;
+        this.showMoveFolderModal = false;
+        this.alert.success('File moved to folder.');
+        await this.loadDocument();
+      } else {
+        this.alert.error(res?.message || 'Move failed.');
+      }
+    } catch (err: any) {
+      this.alert.error(err?.error?.message || 'Move failed.');
+    } finally {
+      this.movingFolder = false;
+    }
+  }
+
   async restoreVersion(verNum: number): Promise<void> {
     if (!confirm(`Restore version v${verNum} as the latest version?`)) return;
     try {
@@ -1546,7 +2062,24 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     this.scheduleAutoSave();
   }
 
+  hydrateMathNodes(): void {
+    const el = this.editorArea?.nativeElement;
+    if (!el) return;
+    const nodes = Array.from(el.querySelectorAll('.edp-math-inline[data-latex]')) as HTMLElement[];
+    for (const node of nodes) {
+      if (node.querySelector('.katex')) continue;
+      const latex = node.getAttribute('data-latex') || '';
+      if (!latex) continue;
+      try {
+        node.innerHTML = katex.renderToString(latex, { throwOnError: false, displayMode: false });
+      } catch {
+        // leave fallback text
+      }
+    }
+  }
+
   refreshPagesList(): void {
+    this.hydrateMathNodes();
     const el = this.editorArea?.nativeElement;
     if (!el) return;
     const plain = (el.innerText || '').trim();
@@ -1583,7 +2116,7 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     this.activePageNo = page.pageNo;
     const container = this.canvasScrollContainer?.nativeElement;
     if (container) {
-      container.scrollTo({ top: page.scrollY, behavior: 'smooth' });
+      container.scrollTo({ top: page.scrollY * this.effectiveZoom, behavior: 'smooth' });
     }
   }
 
@@ -1819,6 +2352,8 @@ export class EdpEditorComponent implements OnInit, OnDestroy {
     .print-body {
       position: relative;
       z-index: 1;
+      white-space: pre-wrap;
+      tab-size: 48px;
     }
     .edp-page-break {
       page-break-after: always;

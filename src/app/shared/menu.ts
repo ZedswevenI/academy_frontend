@@ -266,25 +266,25 @@ export const MENU_ITEMS: MenuItem[] = [
         label: 'Question paper',
         icon: 'fa-solid fa-file-lines',
         route: '/app/edp/question-paper',
-        permission: 'edp:list'
+        permission: 'edpQuestionPaper:list'
       },
       {
         label: 'Assignment',
         icon: 'fa-solid fa-file-pen',
         route: '/app/edp/assignment',
-        permission: 'edp:list'
+        permission: 'edpAssignment:list'
       },
       {
         label: 'Books',
         icon: 'fa-solid fa-book',
         route: '/app/edp/books',
-        permission: 'edp:list'
+        permission: 'edpBooks:list'
       },
       {
         label: 'Front Page',
         icon: 'fa-solid fa-file-invoice',
         route: '/app/edp/front-page',
-        permission: 'edp:list'
+        permission: 'edpFrontPage:list'
       }
     ]
   },

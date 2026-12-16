@@ -1,22 +1,30 @@
 <div class="edp-editor-wrapper">
   <!-- Top Action Bar (hidden on print) -->
-  <div class="edp-topbar d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 no-print">
-    <div class="d-flex align-items-center gap-2">
-      <button class="btn btn-sm btn-outline-secondary" (click)="goBack()">
-        <i class="fa-solid fa-arrow-left me-1"></i> Back
+  <div class="edp-topbar d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2 no-print">
+    <div class="d-flex align-items-center gap-1 flex-wrap">
+      <button class="btn btn-sm btn-outline-secondary" (click)="goBack()" title="Back">
+        <i class="fa-solid fa-arrow-left"></i>
       </button>
       <input
         type="text"
         class="form-control form-control-sm fw-bold"
-        style="width: 260px;"
+        style="width: 175px;"
         [(ngModel)]="docTitle"
         (ngModelChange)="scheduleAutoSave()"
         placeholder="Document Title"
       />
+      <button
+        class="btn btn-sm btn-outline-secondary"
+        (click)="openMoveFolderModal()"
+        title="Save / Move file into a folder"
+      >
+        <i class="fa-solid fa-folder-open text-warning me-1"></i>
+        <span class="text-truncate d-inline-block align-bottom" style="max-width: 100px;">{{ currentFolderLabel }}</span>
+      </button>
       <span *ngIf="version" class="badge bg-primary-subtle text-primary">v{{ version }}</span>
-      <span *ngIf="backupStatus" class="badge bg-success-subtle text-success">
+      <span *ngIf="backupStatus" class="badge bg-success-subtle text-success" [title]="backupStatus.s3Key ? 'Encrypted · Local + S3' : 'Encrypted · Local Mirror'">
         <i class="fa-solid fa-shield-halved me-1"></i>
-        {{ backupStatus.s3Key ? 'Encrypted · Local + S3' : 'Encrypted · Local Mirror' }}
+        {{ backupStatus.s3Key ? 'Local + S3' : 'Local' }}
       </span>
       <span
         *ngIf="autoSaveStatus !== 'idle'"
@@ -30,47 +38,87 @@
         <i class="fa-solid me-1" [ngClass]="autoSaveStatus === 'offline' ? 'fa-wifi' : 'fa-cloud-arrow-up'"></i>
         {{
           autoSaveStatus === 'offline'
-            ? 'Offline · Saved locally'
+            ? 'Offline'
             : autoSaveStatus === 'local'
-            ? 'Draft saved locally'
+            ? 'Local Draft'
             : autoSaveStatus === 'syncing'
             ? 'Syncing...'
-            : 'Auto-saved'
+            : 'Saved'
         }}
-        <span *ngIf="lastAutoSavedAt"> ({{ lastAutoSavedAt | date:'shortTime' }})</span>
       </span>
     </div>
 
-    <div class="d-flex flex-wrap align-items-center gap-2">
-      <button class="btn btn-sm btn-outline-secondary" (click)="showPagesSidebar = !showPagesSidebar" title="Toggle Pages Sidebar">
-        <i class="fa-solid fa-table-columns me-1"></i> Pages ({{ pagesList.length }})
+    <div class="d-flex flex-wrap align-items-center gap-1">
+      <button class="btn btn-sm btn-outline-secondary" (click)="togglePagesSidebar()" title="Toggle Pages Sidebar">
+        <i class="fa-solid fa-table-columns me-1"></i> {{ pagesList.length }}p
       </button>
+      <div class="input-group input-group-sm w-auto" title="Page Zoom">
+        <button class="btn btn-sm btn-outline-secondary" type="button" title="Zoom Out" (click)="stepZoom(-0.1)">
+          <i class="fa-solid fa-magnifying-glass-minus"></i>
+        </button>
+        <select
+          class="form-select form-select-sm w-auto"
+          [ngModel]="pageZoomMode"
+          (ngModelChange)="setPageZoomMode($event)"
+        >
+          <option value="fit">Fit ({{ (effectiveZoom * 100) | number:'1.0-0' }}%)</option>
+          <option value="0.5">50%</option>
+          <option value="0.65">65%</option>
+          <option value="0.75">75%</option>
+          <option value="0.9">90%</option>
+          <option value="1">100%</option>
+          <option value="1.15">115%</option>
+          <option value="1.25">125%</option>
+          <option *ngIf="!isPresetZoom" [value]="pageZoomMode">{{ (effectiveZoom * 100) | number:'1.0-0' }}%</option>
+        </select>
+        <button class="btn btn-sm btn-outline-secondary" type="button" title="Zoom In" (click)="stepZoom(0.1)">
+          <i class="fa-solid fa-magnifying-glass-plus"></i>
+        </button>
+      </div>
+      <div class="input-group input-group-sm w-auto" title="Ruler (cm / inches)">
+        <button
+          class="btn btn-sm"
+          [ngClass]="showRuler ? 'btn-secondary' : 'btn-outline-secondary'"
+          (click)="showRuler = !showRuler"
+        >
+          <i class="fa-solid fa-ruler-horizontal"></i>
+        </button>
+        <select
+          *ngIf="showRuler"
+          class="form-select form-select-sm w-auto"
+          [(ngModel)]="rulerUnit"
+          title="Ruler Unit"
+        >
+          <option value="cm">cm</option>
+          <option value="in">in</option>
+        </select>
+      </div>
       <div *ngIf="category !== 'front_page'" class="d-flex align-items-center gap-1">
-        <span class="small text-muted fw-medium">Front Page:</span>
         <select
           class="form-select form-select-sm"
-          style="width: 170px;"
+          style="width: 120px;"
+          title="Front Page"
           [ngModel]="selectedFrontPageId"
           (ngModelChange)="onFrontPageChange($event)"
         >
-          <option value="">None</option>
+          <option value="">Front: None</option>
           <option *ngFor="let fp of frontPagesList" [value]="fp.nodeId">{{ fp.name }}</option>
         </select>
       </div>
       <label class="btn btn-sm btn-outline-secondary mb-0" title="Import .docx / .html / .txt into editor">
-        <i class="fa-solid fa-file-import me-1"></i> Import
+        <i class="fa-solid fa-file-import"></i>
         <input type="file" hidden accept=".docx,.html,.htm,.txt" (change)="onImportIntoEditor($event)" />
       </label>
-      <button *ngIf="nodeId" class="btn btn-sm btn-outline-secondary" (click)="showAuditModal = true">
-        <i class="fa-solid fa-list-check me-1"></i> Audit
+      <button *ngIf="nodeId" class="btn btn-sm btn-outline-secondary" title="Audit Log" (click)="showAuditModal = true">
+        <i class="fa-solid fa-list-check"></i>
       </button>
-      <button class="btn btn-sm btn-outline-primary" (click)="exportDocx()">
+      <button class="btn btn-sm btn-outline-primary" title="Export Word (.docx)" (click)="exportDocx()">
         <i class="fa-solid fa-file-word me-1"></i> Word
       </button>
-      <button class="btn btn-sm btn-outline-danger" (click)="printOrSavePdf()">
-        <i class="fa-solid fa-file-pdf me-1"></i> Print / PDF
+      <button class="btn btn-sm btn-outline-danger" title="Print / Save PDF" (click)="printOrSavePdf()">
+        <i class="fa-solid fa-file-pdf me-1"></i> PDF
       </button>
-      <button class="btn btn-sm btn-success px-3" [disabled]="saving" (click)="saveDocument()">
+      <button class="btn btn-sm btn-success px-2" [disabled]="saving" (click)="saveDocument()">
         <span *ngIf="saving" class="spinner-border spinner-border-sm me-1"></span>
         <i *ngIf="!saving" class="fa-solid fa-floppy-disk me-1"></i>
         {{ saving ? 'Saving...' : 'Save' }}
@@ -132,7 +180,7 @@
         <button
           type="button"
           class="btn btn-sm btn-white border bg-white d-flex align-items-center justify-content-between gap-2"
-          style="min-width: 155px;"
+          style="min-width: 120px;"
           (click)="showFontMenu = !showFontMenu"
         >
           <span class="text-truncate" [style.font-family]="selectedFontName">{{ selectedFontName }}</span>
@@ -275,6 +323,66 @@
 
       <!-- Insert & Editing -->
       <button class="btn btn-sm btn-light" title="Insert Table" (click)="openTableModal()"><i class="fa-solid fa-table"></i> Table</button>
+      <div class="position-relative">
+        <button class="btn btn-sm btn-light" title="Insert Shapes" (click)="showShapesMenu = !showShapesMenu"><i class="fa-solid fa-shapes"></i> Shapes</button>
+        <div
+          *ngIf="showShapesMenu"
+          class="card shadow position-absolute p-2 bg-white"
+          style="z-index: 1060; width: 315px; top: 100%; left: 0;"
+        >
+          <div class="d-flex align-items-center justify-content-between gap-2 pb-2 mb-2 border-bottom small">
+            <label class="d-flex align-items-center gap-1 mb-0">
+              <span>Line</span>
+              <input type="color" class="form-control form-control-color form-control-sm" [(ngModel)]="shapeStrokeColor" />
+            </label>
+            <label class="d-flex align-items-center gap-1 mb-0">
+              <span>Fill</span>
+              <input type="color" class="form-control form-control-color form-control-sm" [(ngModel)]="shapeFillColor" [disabled]="shapeNoFill" />
+            </label>
+            <label class="form-check-label d-flex align-items-center gap-1 mb-0">
+              <input type="checkbox" class="form-check-input mt-0" [(ngModel)]="shapeNoFill" /> No Fill
+            </label>
+            <select class="form-select form-select-sm w-auto py-0" [(ngModel)]="shapeSize">
+              <option value="sm">Small</option>
+              <option value="md">Medium</option>
+              <option value="lg">Large</option>
+            </select>
+          </div>
+
+          <div class="small fw-semibold text-muted mb-1">Lines &amp; Arrows</div>
+          <div class="d-flex flex-wrap gap-1 mb-2">
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Line" (click)="insertShape('line')">─</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Dashed Line" (click)="insertShape('dashed-line')">┄</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Arrow Right" (click)="insertShape('arrow')">→</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Double Arrow" (click)="insertShape('double-arrow')">↔</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Up Arrow" (click)="insertShape('up-arrow')">↑</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Down Arrow" (click)="insertShape('down-arrow')">↓</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Curved Arrow" (click)="insertShape('curved-arrow')">↷</button>
+          </div>
+
+          <div class="small fw-semibold text-muted mb-1">Basic Shapes</div>
+          <div class="d-flex flex-wrap gap-1 mb-2">
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Rectangle" (click)="insertShape('rect')">▭</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Rounded Rectangle" (click)="insertShape('round-rect')">▢</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Circle" (click)="insertShape('circle')">◯</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Triangle" (click)="insertShape('triangle')">△</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Right Triangle" (click)="insertShape('right-triangle')">⊿</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Diamond" (click)="insertShape('diamond')">◇</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Pentagon" (click)="insertShape('pentagon')">⬠</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Hexagon" (click)="insertShape('hexagon')">⬡</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Star" (click)="insertShape('star')">☆</button>
+          </div>
+
+          <div class="small fw-semibold text-muted mb-1">Diagrams &amp; Callouts</div>
+          <div class="d-flex flex-wrap gap-1">
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" (click)="insertShape('textbox')">Text Box</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Speech Callout" (click)="insertShape('callout')">💬 Callout</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="3D Cube" (click)="insertShape('cube')">Cube</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Cylinder" (click)="insertShape('cylinder')">Cylinder</button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" title="X-Y Coordinate Axes" (click)="insertShape('axes')">X-Y Axes</button>
+          </div>
+        </div>
+      </div>
       <button
         class="btn btn-sm"
         [ngClass]="editingHeaderFooter ? 'btn-primary' : 'btn-light'"
@@ -447,9 +555,29 @@
 
     <!-- Printable Document Canvas -->
     <div #canvasScrollContainer class="edp-canvas-scroll flex-grow-1">
+      <!-- Horizontal Word Ruler (cm / inches) -->
+      <div
+        *ngIf="showRuler"
+        class="edp-ruler mx-auto mb-1 position-relative no-print"
+        [style.zoom]="effectiveZoom"
+      >
+        <div class="edp-ruler-margin left"></div>
+        <div class="edp-ruler-margin right"></div>
+        <span class="edp-ruler-unit">{{ rulerUnit }}</span>
+        <div
+          *ngFor="let t of rulerTicks"
+          class="edp-ruler-tick"
+          [class.major]="t.major"
+          [class.mid]="t.mid"
+          [style.left.px]="t.posPx"
+        >
+          <span *ngIf="t.label" class="edp-ruler-label">{{ t.label }}</span>
+        </div>
+      </div>
       <div
         *ngIf="selectedFrontPageId && selectedFrontPageHtml"
         class="edp-page-sheet shadow-sm mx-auto mb-3 position-relative border-info"
+        [style.zoom]="effectiveZoom"
       >
         <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom no-print">
           <span class="badge bg-info text-dark">Attached Front Page (Read-only Preview)</span>
@@ -461,6 +589,7 @@
       </div>
       <div
         class="edp-page-sheet shadow-sm mx-auto position-relative"
+        [style.zoom]="effectiveZoom"
         [style.min-height.px]="pagesList.length * 1050"
       >
         <ng-container *ngIf="showWatermark && watermarkText">
@@ -632,7 +761,59 @@
           </div>
         </div>
 
-        <label class="form-label small fw-semibold mb-1">Equation Workspace (Visual MathLive Editor)</label>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+          <label class="form-label small fw-semibold mb-0">Equation Workspace (Visual MathLive Editor)</label>
+          <div class="d-flex flex-wrap align-items-center gap-1">
+            <div class="btn-group btn-group-sm" role="group" title="Switch between Math & Normal Text typing">
+              <button
+                type="button"
+                class="btn py-0 px-2"
+                [ngClass]="mathInputMode === 'math' ? 'btn-primary' : 'btn-outline-secondary'"
+                (click)="setMathInputMode('math')"
+              >
+                Math Mode
+              </button>
+              <button
+                type="button"
+                class="btn py-0 px-2"
+                [ngClass]="mathInputMode === 'text' ? 'btn-primary' : 'btn-outline-secondary'"
+                (click)="setMathInputMode('text')"
+              >
+                Text Mode (Normal Typing)
+              </button>
+            </div>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" title="Insert Normal Text Block" (click)="applyLatexSnippet('\\text{#?}')">
+              + Text
+            </button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" title="Insert Space" (click)="applyLatexSnippet('\\ ')">
+              Space
+            </button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" title="Thin Space" (click)="applyLatexSnippet('\\,')">
+              Thin
+            </button>
+            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" title="Wide Space (Quad)" (click)="applyLatexSnippet('\\quad')">
+              Quad
+            </button>
+            <select class="form-select form-select-sm w-auto py-0" title="Math Font Style" [(ngModel)]="mathFontStyle" (ngModelChange)="updateMathPreview()">
+              <option value="math">Style: Math</option>
+              <option value="bold">Style: Bold</option>
+              <option value="roman">Style: Roman</option>
+              <option value="sans">Style: Sans</option>
+              <option value="mono">Style: Mono</option>
+            </select>
+            <select class="form-select form-select-sm w-auto py-0" title="Math Font Size" [(ngModel)]="mathFontSize">
+              <option [ngValue]="9">9 pt</option>
+              <option [ngValue]="10">10 pt</option>
+              <option [ngValue]="11">11 pt</option>
+              <option [ngValue]="12">12 pt</option>
+              <option [ngValue]="14">14 pt</option>
+              <option [ngValue]="16">16 pt</option>
+              <option [ngValue]="18">18 pt</option>
+              <option [ngValue]="20">20 pt</option>
+              <option [ngValue]="24">24 pt</option>
+            </select>
+          </div>
+        </div>
         <math-field
           #mathFieldEl
           class="form-control mb-2"
@@ -652,7 +833,7 @@
           </div>
           <div class="col-md-6">
             <label class="form-label small fw-semibold mb-1">KaTeX Preview</label>
-            <div class="border rounded p-2 bg-light text-center" style="min-height: 54px;" [innerHTML]="mathPreviewHtml"></div>
+            <div class="border rounded p-2 bg-light text-center" style="min-height: 54px;" [style.font-size.pt]="mathFontSize" [innerHTML]="mathPreviewHtml"></div>
           </div>
         </div>
       </div>
@@ -686,7 +867,67 @@
           >
             {{ c.label }}
           </button>
-          <div class="ms-auto d-flex align-items-center gap-1">
+          <div class="ms-auto d-flex flex-wrap align-items-center gap-1">
+            <select class="form-select form-select-sm w-auto py-0" title="Atom / Label Font Style" [(ngModel)]="chemFontFamily" (ngModelChange)="applyChemFontSettings()">
+              <option value="Arial">Arial</option>
+              <option value="Times New Roman">Times New Roman</option>
+              <option value="Calibri">Calibri</option>
+              <option value="Cambria">Cambria</option>
+              <option value="Courier New">Courier New</option>
+              <option value="Georgia">Georgia</option>
+            </select>
+            <select class="form-select form-select-sm w-auto py-0" title="Atom / Label Font Size" [(ngModel)]="chemFontSize" (ngModelChange)="applyChemFontSettings()">
+              <option [ngValue]="8">8 pt</option>
+              <option [ngValue]="9">9 pt</option>
+              <option [ngValue]="10">10 pt</option>
+              <option [ngValue]="11">11 pt</option>
+              <option [ngValue]="12">12 pt</option>
+              <option [ngValue]="14">14 pt</option>
+              <option [ngValue]="16">16 pt</option>
+              <option [ngValue]="18">18 pt</option>
+              <option [ngValue]="20">20 pt</option>
+              <option [ngValue]="24">24 pt</option>
+            </select>
+            <div class="btn-group btn-group-sm" role="group" title="Subscript / Superscript for ChemDraw Labels">
+              <button
+                type="button"
+                class="btn py-0 px-2"
+                [ngClass]="chemScriptMode === 'sub' ? 'btn-primary' : 'btn-outline-secondary'"
+                title="Subscript (select text or toggle mode)"
+                (mousedown)="$event.preventDefault()"
+                (click)="applyChemSubSup('sub')"
+              >
+                X<sub>2</sub>
+              </button>
+              <button
+                type="button"
+                class="btn py-0 px-2"
+                [ngClass]="chemScriptMode === 'sup' ? 'btn-primary' : 'btn-outline-secondary'"
+                title="Superscript (select text or toggle mode)"
+                (mousedown)="$event.preventDefault()"
+                (click)="applyChemSubSup('sup')"
+              >
+                X<sup>2</sup>
+              </button>
+            </div>
+            <div class="input-group input-group-sm" style="width: 190px;">
+              <input
+                type="text"
+                class="form-control"
+                [ngModel]="chemLabelInput"
+                (ngModelChange)="onChemLabelInputChange($event)"
+                placeholder="Formula / Label (e.g. SO₄²⁻)"
+                (keyup.enter)="copyChemLabelAndActivateText()"
+              />
+              <button
+                type="button"
+                class="btn btn-outline-success"
+                title="Copy formatted label & switch to Text tool"
+                (click)="copyChemLabelAndActivateText()"
+              >
+                Use
+              </button>
+            </div>
             <input
               type="text"
               class="form-control form-control-sm"
@@ -699,7 +940,7 @@
             <button type="button" class="btn btn-sm btn-outline-danger" (click)="clearChemCanvas()">Clear</button>
           </div>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 position-relative">
           <!-- 2-Column ChemDraw Ultra Style Left Tool Palette -->
           <div class="border rounded bg-light p-1" style="width: 78px; flex-shrink: 0; height: 525px; overflow-y: auto;">
             <div class="row g-1">
@@ -716,6 +957,38 @@
                 </button>
               </div>
             </div>
+          </div>
+          <!-- Sidebar Flyout for Arrow with Above / Below Text -->
+          <div
+            *ngIf="showChemArrowPopup"
+            class="card shadow position-absolute p-2 bg-white"
+            style="left: 84px; top: 140px; width: 250px; z-index: 1065;"
+          >
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small fw-bold">Arrow + Text (Above / Below)</span>
+              <button type="button" class="btn-close btn-sm" (click)="showChemArrowPopup = false"></button>
+            </div>
+            <select class="form-select form-select-sm mb-2" [(ngModel)]="chemArrowType">
+              <option value="right">→ Forward</option>
+              <option value="eq">⇌ Equilibrium</option>
+              <option value="res">↔ Resonance</option>
+              <option value="left">← Reverse</option>
+            </select>
+            <input
+              type="text"
+              class="form-control form-control-sm mb-2"
+              [(ngModel)]="chemArrowAbove"
+              placeholder="Above arrow (optional, e.g. Δ)"
+            />
+            <input
+              type="text"
+              class="form-control form-control-sm mb-2"
+              [(ngModel)]="chemArrowBelow"
+              placeholder="Below arrow (optional, e.g. H₂O)"
+            />
+            <button type="button" class="btn btn-sm btn-success w-100" (click)="insertChemReactionArrow()">
+              Insert Arrow
+            </button>
           </div>
           <div #chemComposerHost style="flex: 1 1 auto; height: 525px; border: 1px solid #dee2e6;"></div>
         </div>
@@ -836,6 +1109,46 @@
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Save / Move to Folder Modal -->
+<div class="modal fade show d-block" tabindex="-1" *ngIf="showMoveFolderModal" style="background: rgba(0,0,0,0.45); z-index: 1060;">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title fw-bold">
+          <i class="fa-solid fa-folder-tree text-warning me-1"></i>
+          {{ nodeId ? 'Move File to Folder' : 'Save Into Folder' }}
+        </h6>
+        <button type="button" class="btn-close" (click)="showMoveFolderModal = false"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label small fw-medium">Destination Folder</label>
+        <select class="form-select form-select-sm mb-3" [(ngModel)]="selectedFolderParentId">
+          <option value="">/ (Root — {{ categoryLabel }})</option>
+          <option *ngFor="let f of foldersList" [value]="f.nodeId">{{ f.path }}</option>
+        </select>
+
+        <label class="form-label small text-muted">Or create a new subfolder inside selected folder:</label>
+        <div class="input-group input-group-sm">
+          <input
+            type="text"
+            class="form-control"
+            placeholder="New folder name..."
+            [(ngModel)]="newInlineFolderName"
+            (keyup.enter)="createInlineFolder()"
+          />
+          <button class="btn btn-outline-secondary" type="button" (click)="createInlineFolder()">Add</button>
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-secondary" (click)="showMoveFolderModal = false">Cancel</button>
+        <button class="btn btn-sm btn-primary" [disabled]="movingFolder" (click)="confirmMoveToFolder()">
+          {{ movingFolder ? 'Moving...' : (nodeId ? 'Move Here' : 'Use Folder') }}
+        </button>
       </div>
     </div>
   </div>

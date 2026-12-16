@@ -4,19 +4,24 @@
       <h4 class="mb-0 fw-bold">
         <i class="fa-solid fa-shield-halved text-primary me-2"></i>EDP — {{ categoryLabel }}
       </h4>
-      <small class="text-muted">AES-256 encrypted storage with automatic local &amp; S3 backup</small>
+      <small class="text-muted">Encrypted original file storage (Word, PDF &amp; Images) with automatic Local &amp; S3 backup</small>
     </div>
     <div class="d-flex flex-wrap gap-2">
       <button class="btn btn-outline-secondary btn-sm" (click)="openNewFolder()">
         <i class="fa-solid fa-folder-plus me-1"></i> New Folder
       </button>
-      <label class="btn btn-outline-primary btn-sm mb-0">
-        <i class="fa-solid fa-file-import me-1"></i> Import (.docx / .html / .txt)
-        <input type="file" hidden accept=".docx,.html,.htm,.txt" (change)="onImportFile($event)" />
+      <label class="btn btn-primary btn-sm mb-0" [class.disabled]="uploading">
+        <span *ngIf="uploading" class="spinner-border spinner-border-sm me-1"></span>
+        <i *ngIf="!uploading" class="fa-solid fa-cloud-arrow-up me-1"></i>
+        {{ uploading ? 'Uploading...' : 'Upload Files (Word / PDF / Image)' }}
+        <input
+          type="file"
+          hidden
+          multiple
+          accept=".doc,.docx,.pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*"
+          (change)="onUploadFiles($event)"
+        />
       </label>
-      <button class="btn btn-primary btn-sm" (click)="goCreateDocument()">
-        <i class="fa-solid fa-plus me-1"></i> Create {{ categoryLabel }}
-      </button>
     </div>
   </div>
 
@@ -59,7 +64,7 @@
       </div>
       <div *ngIf="!loading && !nodes.length" class="text-center py-5 text-muted">
         <i class="fa-regular fa-folder-open fa-2x mb-2 d-block"></i>
-        This folder is empty. Create a folder (e.g., <strong>Class 9</strong>) or create a new document.
+        This folder is empty. Create a folder (e.g., <strong>Class 9</strong>) or upload Word, PDF, or Image files.
       </div>
       <div class="table-responsive" *ngIf="!loading && nodes.length">
         <table class="table table-hover align-middle mb-0">
@@ -67,10 +72,10 @@
             <tr>
               <th>Name</th>
               <th style="width: 110px;">Type</th>
-              <th style="width: 90px;">Version</th>
+              <th style="width: 95px;">Size</th>
               <th style="width: 150px;">Backup</th>
               <th style="width: 170px;">Last Updated</th>
-              <th class="text-end" style="width: 190px;">Actions</th>
+              <th class="text-end" style="width: 230px;">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -78,18 +83,51 @@
               <td class="fw-medium">
                 <i
                   class="me-2"
-                  [ngClass]="n.type === 'folder' ? 'fa-solid fa-folder text-warning' : 'fa-solid fa-file-lines text-primary'"
+                  [ngClass]="
+                    n.type === 'folder'
+                      ? 'fa-solid fa-folder text-warning'
+                      : n.type === 'pdf'
+                      ? 'fa-solid fa-file-pdf text-danger'
+                      : n.type === 'word'
+                      ? 'fa-solid fa-file-word text-primary'
+                      : n.type === 'image'
+                      ? 'fa-solid fa-file-image text-success'
+                      : 'fa-solid fa-file-lines text-primary'
+                  "
                 ></i>
-                {{ n.name }}
+                {{ n.name }}<span *ngIf="n.originalExt" class="text-muted small">{{ n.originalExt }}</span>
               </td>
               <td>
-                <span class="badge" [ngClass]="n.type === 'folder' ? 'bg-warning-subtle text-dark' : 'bg-primary-subtle text-primary'">
-                  {{ n.type === 'folder' ? 'Folder' : 'Document' }}
+                <span
+                  class="badge"
+                  [ngClass]="
+                    n.type === 'folder'
+                      ? 'bg-warning-subtle text-dark'
+                      : n.type === 'pdf'
+                      ? 'bg-danger-subtle text-danger'
+                      : n.type === 'word'
+                      ? 'bg-primary-subtle text-primary'
+                      : n.type === 'image'
+                      ? 'bg-success-subtle text-success'
+                      : 'bg-secondary-subtle text-dark'
+                  "
+                >
+                  {{
+                    n.type === 'folder'
+                      ? 'Folder'
+                      : n.type === 'pdf'
+                      ? 'PDF'
+                      : n.type === 'word'
+                      ? 'Word'
+                      : n.type === 'image'
+                      ? 'Image'
+                      : 'File'
+                  }}
                 </span>
               </td>
-              <td>{{ n.type === 'document' ? ('v' + (n.version || 1)) : '-' }}</td>
+              <td class="small text-muted">{{ n.type !== 'folder' ? formatSize(n.fileSize) : '-' }}</td>
               <td>
-                <span *ngIf="n.type === 'document'" class="small text-success">
+                <span *ngIf="n.type !== 'folder'" class="small text-success">
                   <i class="fa-solid fa-lock me-1"></i>
                   {{ n.backupStatus?.s3Key ? 'Local + S3' : (n.backupStatus?.localPath ? 'Local Mirror' : 'DB Encrypted') }}
                 </span>
@@ -98,12 +136,23 @@
               <td class="small text-muted">{{ n.updatedAt | date:'medium' }}</td>
               <td class="text-end">
                 <button
-                  *ngIf="n.type === 'document'"
+                  *ngIf="n.type !== 'folder' && n.type !== 'document'"
+                  class="btn btn-sm btn-outline-success me-1"
+                  title="Download Original File (Exact Alignment)"
+                  (click)="downloadOriginalFile(n, $event)"
+                >
+                  <i class="fa-solid fa-download"></i>
+                </button>
+                <button
+                  *ngIf="n.type !== 'folder'"
                   class="btn btn-sm btn-outline-secondary me-1"
                   title="Download Encrypted Offline Backup (.enc.json)"
                   (click)="downloadEncryptedBackup(n, $event)"
                 >
-                  <i class="fa-solid fa-download"></i>
+                  <i class="fa-solid fa-shield-halved"></i>
+                </button>
+                <button class="btn btn-sm btn-outline-info me-1" title="Move to Folder" (click)="openMove(n, $event)">
+                  <i class="fa-solid fa-folder-tree"></i>
                 </button>
                 <button class="btn btn-sm btn-outline-primary me-1" title="Rename" (click)="openRename(n, $event)">
                   <i class="fa-solid fa-pen"></i>
@@ -165,6 +214,74 @@
       <div class="modal-footer py-2">
         <button class="btn btn-sm btn-secondary" (click)="showRenameModal = false">Cancel</button>
         <button class="btn btn-sm btn-primary" (click)="confirmRename()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Move to Folder Modal -->
+<div class="modal fade show d-block" tabindex="-1" *ngIf="showMoveModal" style="background: rgba(0,0,0,0.45);">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title fw-bold"><i class="fa-solid fa-folder-tree text-info me-1"></i> Move to Folder</h6>
+        <button type="button" class="btn-close" (click)="showMoveModal = false"></button>
+      </div>
+      <div class="modal-body">
+        <div class="small text-muted mb-2">
+          Moving: <strong>{{ moveTarget?.name }}</strong>
+        </div>
+        <label class="form-label small fw-medium">Destination Folder</label>
+        <select class="form-select form-select-sm" [(ngModel)]="moveTargetParentId">
+          <option value="">/ (Root — {{ categoryLabel }})</option>
+          <option *ngFor="let f of foldersList" [value]="f.nodeId">{{ f.path }}</option>
+        </select>
+      </div>
+      <div class="modal-footer py-2">
+        <button class="btn btn-sm btn-secondary" (click)="showMoveModal = false">Cancel</button>
+        <button class="btn btn-sm btn-primary" [disabled]="moving" (click)="confirmMove()">
+          {{ moving ? 'Moving...' : 'Move Here' }}
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Read-Only File Preview Modal (PDF / Image) -->
+<div class="modal fade show d-block" tabindex="-1" *ngIf="showPreviewModal" style="background: rgba(0,0,0,0.55); z-index: 1060;">
+  <div class="modal-dialog modal-xl modal-dialog-centered" style="height: 90vh;">
+    <div class="modal-content h-100">
+      <div class="modal-header py-2 bg-light">
+        <h6 class="modal-title fw-bold">
+          <i
+            class="me-2"
+            [ngClass]="previewNode?.type === 'pdf' ? 'fa-solid fa-file-pdf text-danger' : 'fa-solid fa-file-image text-success'"
+          ></i>
+          {{ previewNode?.name }}{{ previewNode?.originalExt || '' }}
+        </h6>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+          <button class="btn btn-sm btn-outline-primary" [disabled]="!previewBlobUrl" (click)="downloadPreviewFile()">
+            <i class="fa-solid fa-download me-1"></i> Download Original
+          </button>
+          <button type="button" class="btn-close" (click)="closePreviewModal()"></button>
+        </div>
+      </div>
+      <div class="modal-body p-0 flex-grow-1 position-relative bg-dark-subtle d-flex justify-content-center align-items-center overflow-auto">
+        <div *ngIf="loadingPreview" class="text-muted">
+          <span class="spinner-border spinner-border-sm me-2"></span>Decrypting &amp; loading file...
+        </div>
+        <iframe
+          *ngIf="!loadingPreview && previewSafeUrl && previewNode?.type === 'pdf'"
+          [src]="previewSafeUrl"
+          class="w-100 h-100 border-0"
+        ></iframe>
+        <img
+          *ngIf="!loadingPreview && previewSafeUrl && previewNode?.type === 'image'"
+          [src]="previewSafeUrl"
+          [alt]="previewNode?.name"
+          class="img-fluid p-3"
+          style="max-height: 100%; object-fit: contain;"
+        />
       </div>
     </div>
   </div>
