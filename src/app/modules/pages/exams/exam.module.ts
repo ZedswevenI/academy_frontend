@@ -28,6 +28,7 @@ import { PassageSelectorNewComponent } from './passage-selector-new/passage-sele
 import { QuestionImportNewComponent } from './question-import-new/question-import-new.component';
 import { OfflineMarksComponent } from './offline-marks/offline-marks.component';
 import { ExamResultEmailModalComponent } from './exam-result-email-modal/exam-result-email-modal.component';
+import { LiveMonitorComponent } from './live-monitor/live-monitor.component';
 
 @NgModule({
   declarations: [
@@ -53,7 +54,8 @@ import { ExamResultEmailModalComponent } from './exam-result-email-modal/exam-re
     PassageSelectorNewComponent,
     QuestionImportNewComponent,
     OfflineMarksComponent,
-    ExamResultEmailModalComponent
+    ExamResultEmailModalComponent,
+    LiveMonitorComponent
   ],
   imports: [CommonModule, ExamRoutingModule, UiElementsModule, ReactiveFormsModule, FormsModule, NgIf, NgFor, NgClass, DragDropModule, BaseChartDirective],
   providers: [provideCharts(withDefaultRegisterables())],

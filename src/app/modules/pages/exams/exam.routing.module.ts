@@ -21,6 +21,7 @@ import { QuestionCreateNewComponent } from './question-create-new/question-creat
 import { PassageSelectorNewComponent } from './passage-selector-new/passage-selector-new.component';
 import { QuestionImportNewComponent } from './question-import-new/question-import-new.component';
 import { OfflineMarksComponent } from './offline-marks/offline-marks.component';
+import { LiveMonitorComponent } from './live-monitor/live-monitor.component';
 import { PermissionGuard } from '../../../shared/permission.guard';
 
 const routes: Routes = [
@@ -43,6 +44,7 @@ const routes: Routes = [
   { path: 'exams/student-result', component: StudentResultComponent, title: 'Exam-Student-Result', canActivate: [PermissionGuard], data: { permission: 'exam:view' } },
   { path: 'exams/marks-import', component: MarksImportComponent, title: 'Exam-Marks-Import', canActivate: [PermissionGuard], data: { permission: 'exam:marksImport' } },
   { path: 'exams/offline-marks/:examId', component: OfflineMarksComponent, title: 'Exam-Offline-Marks', canActivate: [PermissionGuard], data: { permission: 'exam:offlineMarksEntry' } },
+  { path: 'exams/live-monitor', component: LiveMonitorComponent, title: 'Exam-Live-Monitor', canActivate: [PermissionGuard], data: { permission: 'exam:view' } },
   { path: 'imported-exams', component: ImportedExamsComponent, title: 'Imported-Exams', canActivate: [PermissionGuard], data: { permission: 'examImport:list' } }
 ];
 

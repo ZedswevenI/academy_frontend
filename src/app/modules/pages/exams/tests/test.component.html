@@ -7,6 +7,11 @@
                         <i class="fa-solid fa-file-circle-question me-2"></i>Exams
                     </h1>
                     <div class="d-flex">
+                        <button *appHasPermission="'exam:view'" class="btn btn-outline-danger fs-16 fw-medium me-2" type="button"
+                            routerLink="/app/exams/exams/live-monitor">
+                            <i class="fa-solid fa-tower-broadcast me-1"></i>
+                            Live Monitor
+                        </button>
                         <button class="btn btn-back fs-16 fw-medium me-2" type="button" (click)="toggleFilters()">
                             <i class="fa-solid fa-filter"></i>
                             {{ showFilters ? 'Hide Filters' : 'Filters' }}
