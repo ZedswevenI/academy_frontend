@@ -521,10 +521,26 @@ export class TestViewComponent implements OnInit {
           .subscribe({
             next: (assignedRes: any) => {
               const assignedBatches = assignedRes?.data || [];
+              const assignableCodes = new Set(
+                this.allAssignableBatches
+                  .map((x: any) => String(x?.batchCode || '').trim())
+                  .filter(Boolean),
+              );
+              const idToCode = new Map<string, string>();
+              this.allAssignableBatches.forEach((x: any) => {
+                const code = String(x?.batchCode || '').trim();
+                const bid = String(x?.batchId || x?._id || '').trim();
+                if (bid && code) idToCode.set(bid, code);
+              });
               assignedBatches.forEach((b: any) => {
                 if (b.status === 'enabled') {
-                  this.enabledBatchIds.add(b.batchId);
-                  this.selectedBatchIds.add(b.batchId);
+                  const resolvedCode = String(
+                    b.batchCode || idToCode.get(String(b.batchId || '').trim()) || b.batchId || '',
+                  ).trim();
+                  if (resolvedCode && assignableCodes.has(resolvedCode)) {
+                    this.enabledBatchIds.add(resolvedCode);
+                    this.selectedBatchIds.add(resolvedCode);
+                  }
                 }
               });
               this.batchModalLoading = false;

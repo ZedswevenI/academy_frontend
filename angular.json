@@ -34,7 +34,7 @@
             "inlineStyleLanguage": "scss",
             "assets": [
               "src/assets",
-              "public/.htaccess"
+              "src/.htaccess"
             ],
             "styles": [
               "src/styles.scss",
