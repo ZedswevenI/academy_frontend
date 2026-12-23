@@ -232,9 +232,9 @@
                         <button *ngFor="let s of activeStaffList" class="btn btn-sm rounded-pill"
                             [class.btn-dark]="activeStaff === s.staffId"
                             [class.btn-outline-secondary]="activeStaff !== s.staffId" (click)="activeStaff = s.staffId">
-                            <span class="fw-semibold">{{ s.staffCode || s.staffId }}</span>
-                            <span class="text-muted ms-1" style="font-size:11px" *ngIf="s.staffName">{{ s.staffName
-                                }}</span>
+                            <span class="fw-semibold">{{ s.staffName || s.staffCode || s.staffId }}</span>
+                            <span class="ms-1 opacity-75" style="font-size:11px" *ngIf="s.staffName && s.staffCode">({{
+                                s.staffCode }})</span>
                             <span class="badge ms-1 rounded-pill" [class.bg-white]="activeStaff === s.staffId"
                                 [class.text-dark]="activeStaff === s.staffId"
                                 [class.bg-secondary]="activeStaff !== s.staffId">

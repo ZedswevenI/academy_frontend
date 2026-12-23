@@ -438,7 +438,7 @@ export class FeedbackresultsComponent implements OnInit {
 
       return [
         {
-          content: r.staffCode || '—',
+          content: r.staffName || r.staffCode || '—',
           styles: { halign: 'center', fontStyle: 'bold' },
         },
         { content: r.batchCode, styles: { halign: 'center' } },

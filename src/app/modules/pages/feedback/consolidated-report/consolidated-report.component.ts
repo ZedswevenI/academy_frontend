@@ -21,6 +21,10 @@ export class ConsolidatedReportComponent implements OnInit {
   staffLoading = false;
   fromDate = '';
   toDate = '';
+  selectedBatch = '';
+  selectedPhase = '';
+  batchOptions: Array<{ batchCode: string; batchName: string }> = [];
+  phaseOptions: (string | number)[] = [1, 2, 3, 4, 5, 6];
   loading = false;
   exporting = false;
   reportData: any = null;
@@ -52,6 +56,67 @@ export class ConsolidatedReportComponent implements OnInit {
     this.fromDate = start.toISOString().split('T')[0];
     this.toDate = now.toISOString().split('T')[0];
     this.loadStaffList();
+    this.loadBatchOptions();
+  }
+
+  loadBatchOptions(): void {
+    this.commonApi
+      .fetchData({ entiId: this.tenantId }, 'batch', 'list?list=full')
+      .subscribe({
+        next: (res: any) => {
+          const items = (res?.data || [])
+            .map((b: any) => ({
+              batchCode: String(b?.batchCode || '').trim(),
+              batchName: String(b?.batchName || '').trim(),
+            }))
+            .filter((b: any) => !!b.batchCode);
+          this.mergeBatchOptions(items);
+        },
+      });
+  }
+
+  private mergeBatchOptions(
+    items: Array<string | { batchCode: string; batchName?: string }>,
+  ): void {
+    const map = new Map<string, string>();
+    for (const b of this.batchOptions) {
+      map.set(b.batchCode, b.batchName);
+    }
+    for (const item of items) {
+      const code =
+        typeof item === 'string'
+          ? item.trim()
+          : String(item?.batchCode || '').trim();
+      if (!code) continue;
+      const name =
+        typeof item === 'string' ? '' : String(item?.batchName || '').trim();
+      if (name || !map.has(code)) {
+        map.set(code, name || map.get(code) || '');
+      }
+    }
+    this.batchOptions = Array.from(map.entries())
+      .map(([batchCode, batchName]) => ({ batchCode, batchName }))
+      .sort((a, b) => a.batchCode.localeCompare(b.batchCode));
+  }
+
+  private mergePhaseOptions(phases: (string | number)[]): void {
+    const merged = new Set(
+      [...this.phaseOptions, ...phases]
+        .filter((p) => p !== null && p !== undefined && p !== '')
+        .map((p) => String(p)),
+    );
+    this.phaseOptions = Array.from(merged).sort((a, b) => Number(a) - Number(b));
+  }
+
+  onFilterChange(): void {
+    if (this.activeTab === 'remarks') this.fetchRemarks();
+    else this.fetchReport();
+  }
+
+  clearBatchPhaseFilters(): void {
+    this.selectedBatch = '';
+    this.selectedPhase = '';
+    this.onFilterChange();
   }
 
   loadStaffList(): void {
@@ -120,6 +185,10 @@ export class ConsolidatedReportComponent implements OnInit {
       toDate: new Date(this.toDate).getTime(),
     };
     if (this.selectedStaff.length) payload.staffIds = this.selectedStaff;
+    if (this.selectedBatch) payload.batchCodes = [this.selectedBatch];
+    if (this.selectedPhase !== '') payload.phases = [this.selectedPhase];
+    if (this.selectedBatch) payload.batchCodes = [this.selectedBatch];
+    if (this.selectedPhase !== '') payload.phases = [this.selectedPhase];
     this.commonApi
       .fetchData(payload, 'feedback', 'consolidated-report')
       .subscribe({
@@ -130,6 +199,12 @@ export class ConsolidatedReportComponent implements OnInit {
             this.rows = res.data.rows || [];
             this.partHeaders = res.data.partHeaders || {};
             this.partKeys = res.data.partKeys || [];
+            if (Array.isArray(res.data.availableBatches)) {
+              this.mergeBatchOptions(res.data.availableBatches);
+            }
+            if (Array.isArray(res.data.availablePhases) && res.data.availablePhases.length) {
+              this.mergePhaseOptions(res.data.availablePhases);
+            }
           } else {
             this.alert.error(res?.message || 'No data found');
           }
@@ -731,6 +806,8 @@ export class ConsolidatedReportComponent implements OnInit {
       toDate: new Date(this.toDate).getTime(),
     };
     if (this.selectedStaff.length) payload.staffIds = this.selectedStaff;
+    if (this.selectedBatch) payload.batchCodes = [this.selectedBatch];
+    if (this.selectedPhase !== '') payload.phases = [this.selectedPhase];
 
     this.commonApi.fetchData(payload, 'feedback', 'remarks-report').subscribe({
       next: (res: any) => {

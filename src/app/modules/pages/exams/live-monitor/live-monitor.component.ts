@@ -72,25 +72,25 @@ interface ExamGroup {
         <div class="row g-3 mb-4">
           <div class="col-6 col-md-3">
             <div class="p-3 rounded-3 border bg-light text-center">
-              <div class="fs-3 fw-bold text-primary">{{ summary.total }}</div>
+              <div class="fs-3 fw-bold text-primary">{{ activeSummary.total }}</div>
               <div class="small text-muted">Total Sessions</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
             <div class="p-3 rounded-3 border text-center" style="background-color: #ecfdf5;">
-              <div class="fs-3 fw-bold text-success">{{ summary.writing }}</div>
+              <div class="fs-3 fw-bold text-success">{{ activeSummary.writing }}</div>
               <div class="small text-muted">Currently Writing</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
             <div class="p-3 rounded-3 border text-center" style="background-color: #fef2f2;">
-              <div class="fs-3 fw-bold text-danger">{{ summary.paused }}</div>
+              <div class="fs-3 fw-bold text-danger">{{ activeSummary.paused }}</div>
               <div class="small text-muted">Paused (Malpractice / Staff)</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
             <div class="p-3 rounded-3 border text-center" style="background-color: #eff6ff;">
-              <div class="fs-3 fw-bold text-info">{{ summary.completed }}</div>
+              <div class="fs-3 fw-bold text-info">{{ activeSummary.completed }}</div>
               <div class="small text-muted">Completed</div>
             </div>
           </div>
@@ -411,6 +411,12 @@ export class LiveMonitorComponent implements OnInit, OnDestroy {
   get activeBatch(): BatchGroup | null {
     if (!this.activeExam || !this.selectedBatchCode) return null;
     return this.activeExam.batches.find((b) => b.batchCode === this.selectedBatchCode) || null;
+  }
+
+  get activeSummary(): SessionCounts {
+    if (this.activeBatch) return this.activeBatch.counts;
+    if (this.activeExam) return this.activeExam.counts;
+    return this.summary;
   }
 
   get activeStudents(): any[] {

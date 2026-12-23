@@ -139,6 +139,22 @@ export class TestCreateComponent implements OnInit {
       },
       { validators: this.dateValidators.bind(this) },
     );
+
+    const syncDurationFromWindow = () => {
+      const durCtrl = this.examForm.get('duration');
+      if (!durCtrl || durCtrl.dirty) return;
+      const startVal = this.examForm.get('startTime')?.value;
+      const endVal = this.examForm.get('endTime')?.value;
+      if (!startVal || !endVal) return;
+      const startTs = new Date(startVal).getTime();
+      const endTs = new Date(endVal).getTime();
+      if (Number.isFinite(startTs) && Number.isFinite(endTs) && endTs > startTs) {
+        const mins = Math.max(1, Math.round((endTs - startTs) / 60000));
+        durCtrl.setValue(mins, { emitEvent: false });
+      }
+    };
+    this.examForm.get('startTime')?.valueChanges.subscribe(syncDurationFromWindow);
+    this.examForm.get('endTime')?.valueChanges.subscribe(syncDurationFromWindow);
   }
 
   private dateValidators(group: AbstractControl): ValidationErrors | null {

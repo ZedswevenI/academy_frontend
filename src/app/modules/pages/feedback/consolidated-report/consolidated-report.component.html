@@ -35,8 +35,43 @@
                     <label class="form-label small fw-semibold">To Date</label>
                     <input type="date" class="form-control form-control-sm rounded-3" [(ngModel)]="toDate">
                 </div>
+                <!-- Batch & Phase filters -->
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold">Batch</label>
+                    <select class="form-select form-select-sm rounded-3" [(ngModel)]="selectedBatch"
+                        (ngModelChange)="onFilterChange()">
+                        <option value="">All Batches</option>
+                        <option *ngFor="let b of batchOptions" [value]="b.batchCode">
+                            {{ b.batchName ? (b.batchCode + ' - ' + b.batchName) : b.batchCode }}
+                        </option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold">Phase</label>
+                    <select class="form-select form-select-sm rounded-3" [(ngModel)]="selectedPhase"
+                        (ngModelChange)="onFilterChange()">
+                        <option value="">All Phases</option>
+                        <option *ngFor="let p of phaseOptions" [value]="p">Phase {{ p }}</option>
+                    </select>
+                </div>
+                <!-- Generate button -->
+                <div class="col-md-4 d-flex align-items-end justify-content-end gap-2">
+                    <button *ngIf="selectedBatch || selectedPhase" type="button"
+                        class="btn btn-outline-secondary btn-sm rounded-3"
+                        (click)="clearBatchPhaseFilters()">
+                        Clear Batch/Phase
+                    </button>
+                    <button class="btn btn-create fs-16 fw-medium"
+                        (click)="activeTab === 'remarks' ? fetchRemarks() : fetchReport()"
+                        [disabled]="activeTab === 'remarks' ? remarksLoading : loading">
+                        <span *ngIf="(activeTab === 'remarks' ? remarksLoading : loading)" class="spinner-border spinner-border-sm"></span>
+                        <span *ngIf="!(activeTab === 'remarks' ? remarksLoading : loading)">
+                            <i class="fa-solid fa-magnifying-glass me-1"></i>Generate
+                        </span>
+                    </button>
+                </div>
                 <!-- Staff selection -->
-                <div class="col-md-7">
+                <div class="col-12">
                     <label class="form-label small fw-semibold">
                         Staff Selection
                         <span class="text-muted fw-normal ms-1">({{ staffLabel }})</span>
@@ -66,17 +101,6 @@
                             No staff found in any feedback form
                         </div>
                     </div>
-                </div>
-                <!-- Generate button -->
-                <div class="col-md-1 d-flex align-items-end">
-                    <button class="btn btn-create fs-16 fw-medium"
-                        (click)="activeTab === 'remarks' ? fetchRemarks() : fetchReport()"
-                        [disabled]="activeTab === 'remarks' ? remarksLoading : loading">
-                        <span *ngIf="(activeTab === 'remarks' ? remarksLoading : loading)" class="spinner-border spinner-border-sm"></span>
-                        <span *ngIf="!(activeTab === 'remarks' ? remarksLoading : loading)">
-                            <i class="fa-solid fa-magnifying-glass"></i>
-                        </span>
-                    </button>
                 </div>
             </div>
         </div>
